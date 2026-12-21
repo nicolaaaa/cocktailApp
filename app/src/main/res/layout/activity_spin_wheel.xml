@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.coordinatorlayout.widget.CoordinatorLayout android:layout_width="match_parent" android:layout_height="match_parent"
+    xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
+    <include layout="@layout/app_bar" />
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:padding="16dp"
+    android:background="@drawable/wood_bg"
+    app:layout_behavior="@string/appbar_scrolling_view_behavior"
+    >
+
+
+    <!--    <TextView-->
+<!--        android:layout_width="wrap_content"-->
+<!--        android:layout_height="wrap_content"-->
+<!--        android:text="SPIN THE WHEEL"-->
+<!--        android:textSize="28sp"-->
+<!--        android:textStyle="bold"-->
+<!--        android:textColor="#FFFFFF"-->
+<!--        android:layout_marginBottom="16dp" />-->
+
+    <com.example.myapplication.SpinWheelView
+        android:id="@+id/spinWheel"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+    <LinearLayout android:layout_gravity="center" android:orientation="vertical" android:id="@id/recipe_display_container" android:visibility="gone" android:layout_width="match_parent" android:layout_height="match_parent">
+        <TextView android:textSize="16.0sp" android:textColor="#c1e3f2" android:gravity="center" android:layout_gravity="center_horizontal" android:id="@id/tv_recipe_display_name" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_margin="8.0dp" android:text="Select a Recipe" android:shadowColor="#000000" android:shadowDx="3.0" android:shadowDy="3.0" android:shadowRadius="5.0" />
+        <FrameLayout android:layout_gravity="center" android:layout_width="match_parent" android:layout_height="match_parent">
+            <ImageView android:layout_gravity="center" android:id="@id/iv_glass_display" android:layout_width="wrap_content" android:layout_height="match_parent" android:scaleType="fitStart" android:adjustViewBounds="true" android:contentDescription="Glass type" />
+            <ImageView android:layout_gravity="center" android:id="@id/iv_glass_outline" android:layout_width="wrap_content" android:layout_height="match_parent" android:scaleType="fitStart" android:adjustViewBounds="true" android:contentDescription="Glass type" />
+            <ImageView android:layout_gravity="end|bottom" android:id="@id/iv_fruit_display" android:layout_width="40.0dp" android:layout_height="40.0dp" android:layout_marginBottom="5.0dp" android:scaleType="centerInside" android:adjustViewBounds="true" android:contentDescription="Fruit garnish" android:layout_marginEnd="5.0dp" />
+        </FrameLayout>
+    </LinearLayout>
+
+<!--    <TextView-->
+<!--        android:id="@+id/tvWheelResult"-->
+<!--        android:layout_width="match_parent"-->
+<!--        android:layout_height="wrap_content"-->
+<!--        android:text="What will you drink?"-->
+<!--        android:textColor="#FFFFFF"-->
+<!--        android:textSize="22sp"-->
+<!--        android:textStyle="bold"-->
+<!--        android:gravity="center"-->
+<!--        android:padding="16dp" />-->
+
+</LinearLayout>
+</androidx.coordinatorlayout.widget.CoordinatorLayout>
