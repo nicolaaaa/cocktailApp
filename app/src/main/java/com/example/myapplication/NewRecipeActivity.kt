@@ -1,22 +1,27 @@
 
 package com.example.myapplication
 
+import android.app.AlertDialog
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
 import android.view.MotionEvent
 import android.view.View
-import android.widget.Button
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.res.ResourcesCompat
-import androidx.core.view.ViewCompat
 import androidx.lifecycle.lifecycleScope
 import com.example.myapplication.data.AppDatabase
+import com.example.myapplication.data.Ingredient
 import com.example.myapplication.data.Recipe
-import com.example.myapplication.databinding.NewRecipeBinding
+import com.example.myapplication.data.RecipeIngredient
 import com.google.android.flexbox.FlexboxLayout
 import com.google.android.material.button.MaterialButton
 import com.skydoves.colorpickerview.ColorPickerView
@@ -25,112 +30,452 @@ import kotlinx.coroutines.launch
 
 class NewRecipeActivity : BaseActivity() {
 
-    private lateinit var binding: NewRecipeBinding
     private lateinit var db: AppDatabase
 
-    private val pumpValues = IntArray(6)
+    private lateinit var recipeNameInput: EditText
+    private lateinit var instructionsStartInput: EditText
+    private lateinit var instructionsEndInput: EditText
+    private lateinit var ingredientsContainer: LinearLayout
+    private lateinit var tagsContainer: FlexboxLayout
+//    private lateinit var colorPreview: View
+//    private lateinit var colorPickerView: View
 
-    private var selectedGlass: String? = null
+    private var availableIngredients: List<Ingredient> = emptyList()
+
+    private val ingredientSelections = mutableListOf<IngredientSelection>()
+    private val selectedTags = linkedSetOf<String>()
+
+    private var selectedGlass = "drink"
+    private var selectedFruit = "mango"
     private var selectedColorHex: String? = null
-    private var selectedFruit: String? = null
+
+
+
+    private val glassOptions = listOf(
+        "drink",
+        "cocktail",
+        "spark"
+    )
+
+    private val fruitOptions = listOf(
+        "mango",
+        "orange",
+        "marakuja",
+        "pineapple",
+        "mint",
+        "lemon"
+    )
+
+    private val tagOptions = listOf(
+        "Fruity",
+        "Sour",
+        "Sweet",
+        "Bitter",
+        "Spicy",
+        "Creamy",
+        "Tropical",
+        "Citrus",
+        "Herbal",
+        "Smooth",
+        "Strong",
+        "Refreshing",
+        "Classic",
+        "Modern",
+        "Exotic"
+    )
+
+    private data class IngredientSelection(
+        var ingredientId: Int,
+        var seconds: Int,
+        val row: View
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        binding = NewRecipeBinding.inflate(layoutInflater)
-        setContentView(binding.root)
+        setContentView(R.layout.new_recipe)
 
         applyModeBackground(findViewById(R.id.main_linear_layout))
 
         db = AppDatabase.getDatabase(this)
 
-        findViewById<MaterialButton>(R.id.btn_back).setOnClickListener {
+        recipeNameInput = findViewById(R.id.recipe_name_input)
+        instructionsStartInput = findViewById(R.id.instructions_start_input)
+        instructionsEndInput = findViewById(R.id.instructions_end_input)
+        ingredientsContainer = findViewById(R.id.ingredients_container)
+        tagsContainer = findViewById(R.id.tags_container)
+//        colorPreview = findViewById(R.id.color_preview)
+//        colorPickerView = findViewById(R.id.colorPickerView)
+
+        findViewById<View?>(R.id.btn_back)?.setOnClickListener {
             finish()
         }
 
-        findViewById<TextView>(R.id.appbar_title).text = "Neues Rezept"
+        findViewById<TextView?>(R.id.appbar_title)?.text = "Neuer Cocktail"
 
-        // Ingredient number pickers
-        val numberPickers = listOf(
-            binding.numberPicker1.getRoot(),
-            binding.numberPicker2.getRoot(),
-            binding.numberPicker3.getRoot(),
-            binding.numberPicker4.getRoot(),
-            binding.numberPicker5.getRoot(),
-            binding.numberPicker6.getRoot()
-        )
-
-        numberPickers.forEachIndexed { index, picker ->
-            setupNumberPicker(picker)
-
-            pumpValues[index] =
-                picker.findViewById<TextView>(R.id.tv_value)
-                    .text.toString().toIntOrNull() ?: 0
-        }
-
-        // Color picker
-        setupColorPicker()
-
-        // Glass selection
-        binding.imageOption1.setOnClickListener {
-            selectedGlass = "drink"
-            updateGlassSelection(
-                binding.imageOption1,
-                binding.imageOption2,
-                binding.imageOption3
-            )
-        }
-
-        binding.imageOption2.setOnClickListener {
-            selectedGlass = "cocktail"
-            updateGlassSelection(
-                binding.imageOption2,
-                binding.imageOption1,
-                binding.imageOption3
-            )
-        }
-
-        binding.imageOption3.setOnClickListener {
-            selectedGlass = "spark"
-            updateGlassSelection(
-                binding.imageOption3,
-                binding.imageOption1,
-                binding.imageOption2
-            )
-        }
-
-        // Fruit selection
-        val fruitOptions = listOf(
-            binding.fruitOption1 to "mango",
-            binding.fruitOption2 to "orange",
-            binding.fruitOption3 to "marakuja",
-            binding.fruitOption4 to "pineapple",
-            binding.fruitOption5 to "mint",
-            binding.fruitOption6 to "lemon"
-        )
-
-        fruitOptions.forEachIndexed { index, (image, fruit) ->
-            image.setOnClickListener {
-                selectedFruit = fruit
-
-                updateFruitSelection(
-                    image,
-                    *fruitOptions.filterIndexed { i, _ -> i != index }
-                        .map { it.first }
-                        .toTypedArray()
-                )
+        findViewById<MaterialButton>(R.id.btn_add_ingredient)
+            .setOnClickListener {
+                showIngredientDialog()
             }
-        }
 
-        // Tags
+        findViewById<MaterialButton>(R.id.save_recipe_button)
+            .setOnClickListener {
+                saveRecipe()
+            }
+
+        setupGlassOptions()
+        setupFruitOptions()
+        setupColorPicker()
         setupTags()
 
-        // Save recipe
-        binding.saveRecipeButton.setOnClickListener {
-            saveRecipe()
+        loadIngredients()
+    }
+
+    // ---------------------------------------------------------
+    // LOAD INGREDIENTS
+    // ---------------------------------------------------------
+
+    private fun loadIngredients() {
+        lifecycleScope.launch {
+            try {
+                availableIngredients = db.ingredientDao().getAllIngredients()
+
+                if (availableIngredients.isEmpty()) {
+                    Toast.makeText(
+                        this@NewRecipeActivity,
+                        "Bitte zuerst Zutaten anlegen.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(
+                    this@NewRecipeActivity,
+                    "Zutaten konnten nicht geladen werden: ${e.message}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
     }
 
+    // ---------------------------------------------------------
+    // INGREDIENT DIALOG
+    // ---------------------------------------------------------
+
+    private fun showIngredientDialog(
+        existing: IngredientSelection? = null
+    ) {
+        if (availableIngredients.isEmpty()) {
+            Toast.makeText(
+                this,
+                "Keine Zutaten vorhanden.",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+
+        val dialogView = layoutInflater.inflate(
+            R.layout.dialog_recipe_ingredient,
+            null
+        )
+
+        val spinner = dialogView.findViewById<Spinner>(
+            R.id.spinner_ingredient
+        )
+
+        // The number picker is an included layout.
+        val numberPicker = dialogView.findViewById<View>(
+            R.id.ingredient_number_picker
+        )
+
+        val numberValue = numberPicker.findViewById<TextView>(
+            R.id.tv_value
+        )
+
+        val increase = numberPicker.findViewById<View>(
+            R.id.btn_increase
+        )
+
+        val decrease = numberPicker.findViewById<View>(
+            R.id.btn_decrease
+        )
+
+        // Prevent selecting an ingredient that is already in the recipe.
+        val usedIds = ingredientSelections
+            .filter { it !== existing }
+            .map { it.ingredientId }
+            .toSet()
+
+        val selectableIngredients = availableIngredients.filter {
+            it.id !in usedIds
+        }
+
+        if (selectableIngredients.isEmpty()) {
+            Toast.makeText(
+                this,
+                "Alle Zutaten wurden bereits hinzugefügt.",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+
+        val adapter = object : ArrayAdapter<String>(
+            this,
+            android.R.layout.simple_spinner_item,
+            selectableIngredients.map { it.name }
+        ) {
+            override fun getView(
+                position: Int,
+                convertView: View?,
+                parent: ViewGroup
+            ): View {
+                return super.getView(position, convertView, parent).apply {
+                    (this as? TextView)?.setTextColor(Color.BLACK)
+                }
+            }
+
+            override fun getDropDownView(
+                position: Int,
+                convertView: View?,
+                parent: ViewGroup
+            ): View {
+                return super.getDropDownView(
+                    position,
+                    convertView,
+                    parent
+                ).apply {
+                    (this as? TextView)?.setTextColor(Color.BLACK)
+                    setPadding(12, 12, 12, 12)
+                }
+            }
+        }
+
+        adapter.setDropDownViewResource(
+            android.R.layout.simple_spinner_dropdown_item
+        )
+
+        spinner.adapter = adapter
+
+        // Restore the ingredient when editing an existing row.
+        val previousIndex = existing?.let { selection ->
+            selectableIngredients.indexOfFirst {
+                it.id == selection.ingredientId
+            }
+        } ?: -1
+
+        spinner.setSelection(previousIndex.coerceAtLeast(0))
+
+        // Restore the previous time or start with one second.
+        numberValue.text = (existing?.seconds ?: 1).toString()
+
+        increase.setOnClickListener {
+            val current = numberValue.text.toString().toIntOrNull() ?: 1
+            numberValue.text = (current + 1).toString()
+        }
+
+        decrease.setOnClickListener {
+            val current = numberValue.text.toString().toIntOrNull() ?: 1
+
+            if (current > 1) {
+                numberValue.text = (current - 1).toString()
+            }
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(dialogView)
+            .setNegativeButton("Abbrechen", null)
+            .setPositiveButton("Speichern", null)
+            .create()
+
+        dialog.show()
+
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            .setOnClickListener {
+                val ingredient = selectableIngredients.getOrNull(
+                    spinner.selectedItemPosition
+                ) ?: return@setOnClickListener
+
+                val seconds = numberValue.text.toString()
+                    .toIntOrNull() ?: 0
+
+                if (seconds <= 0) {
+                    Toast.makeText(
+                        this,
+                        "Bitte eine gültige Zeit eingeben.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return@setOnClickListener
+                }
+
+                if (existing == null) {
+                    addIngredientDisplay(ingredient, seconds)
+                } else {
+                    existing.ingredientId = ingredient.id
+                    existing.seconds = seconds
+                    updateIngredientDisplay(existing, ingredient)
+                }
+
+                dialog.dismiss()
+            }
+    }
+
+    // ---------------------------------------------------------
+    // ADD INGREDIENT ROW
+    // ---------------------------------------------------------
+
+    private fun addIngredientDisplay(
+        ingredient: Ingredient,
+        seconds: Int
+    ) {
+        val row = layoutInflater.inflate(
+            R.layout.item_recipe_ingredient,
+            ingredientsContainer,
+            false
+        )
+
+        val selection = IngredientSelection(
+            ingredientId = ingredient.id,
+            seconds = seconds,
+            row = row
+        )
+
+        updateIngredientDisplay(selection, ingredient)
+
+        row.findViewById<View>(
+            R.id.tv_ingredient_summary
+        ).setOnClickListener {
+            showIngredientDialog(selection)
+        }
+
+        row.findViewById<View>(
+            R.id.btn_remove_ingredient
+        ).setOnClickListener {
+            ingredientSelections.remove(selection)
+            ingredientsContainer.removeView(row)
+        }
+
+        ingredientSelections.add(selection)
+        ingredientsContainer.addView(row)
+    }
+
+    private fun updateIngredientDisplay(
+        selection: IngredientSelection,
+        ingredient: Ingredient
+    ) {
+        selection.row.findViewById<TextView>(
+            R.id.tv_ingredient_summary
+        ).text = "${ingredient.name} · ${selection.seconds} Sek."
+    }
+
+    // ---------------------------------------------------------
+    // GLASS SELECTION
+    // ---------------------------------------------------------
+
+    private fun setupGlassOptions() {
+        val ids = listOf(
+            R.id.image_option_1,
+            R.id.image_option_2,
+            R.id.image_option_3
+        )
+
+        ids.forEachIndexed { index, id ->
+            val image = findViewById<ImageView>(id)
+            val option = glassOptions[index]
+
+            val drawableId = resources.getIdentifier(
+                "${option}_outline",
+                "drawable",
+                packageName
+            )
+
+            if (drawableId != 0) {
+                image.setImageResource(drawableId)
+            }
+
+            image.setOnClickListener {
+                selectedGlass = option
+                updateGlassSelection()
+            }
+        }
+
+        updateGlassSelection()
+    }
+
+    private fun updateGlassSelection() {
+        val ids = listOf(
+            R.id.image_option_1,
+            R.id.image_option_2,
+            R.id.image_option_3
+        )
+
+        glassOptions.forEachIndexed { index, option ->
+            val image = findViewById<ImageView>(ids[index])
+            val selected = option == selectedGlass
+
+            image.alpha = if (selected) 1f else 0.45f
+            image.scaleX = if (selected) 1.08f else 0.9f
+            image.scaleY = if (selected) 1.08f else 0.9f
+        }
+    }
+
+    // ---------------------------------------------------------
+    // FRUIT SELECTION
+    // ---------------------------------------------------------
+
+    private fun setupFruitOptions() {
+        val ids = listOf(
+            R.id.fruit_option_1,
+            R.id.fruit_option_2,
+            R.id.fruit_option_3,
+            R.id.fruit_option_4,
+            R.id.fruit_option_5,
+            R.id.fruit_option_6
+        )
+
+        ids.forEachIndexed { index, id ->
+            val image = findViewById<ImageView>(id)
+            val option = fruitOptions[index]
+
+            val drawableId = resources.getIdentifier(
+                option,
+                "drawable",
+                packageName
+            )
+
+            if (drawableId != 0) {
+                image.setImageResource(drawableId)
+            }
+
+            image.setOnClickListener {
+                selectedFruit = option
+                updateFruitSelection()
+            }
+        }
+
+        updateFruitSelection()
+    }
+
+    private fun updateFruitSelection() {
+        val ids = listOf(
+            R.id.fruit_option_1,
+            R.id.fruit_option_2,
+            R.id.fruit_option_3,
+            R.id.fruit_option_4,
+            R.id.fruit_option_5,
+            R.id.fruit_option_6
+        )
+
+        fruitOptions.forEachIndexed { index, option ->
+            val image = findViewById<ImageView>(ids[index])
+            val selected = option == selectedFruit
+
+            image.alpha = if (selected) 1f else 0.4f
+            image.scaleX = if (selected) 1.08f else 0.9f
+            image.scaleY = if (selected) 1.08f else 0.9f
+        }
+    }
+
+    // ---------------------------------------------------------
+    // COLOR PICKER
+    // ---------------------------------------------------------
     private fun setupColorPicker() {
         val colorPickerView =
             findViewById<ColorPickerView>(R.id.colorPickerView)
@@ -199,197 +544,176 @@ class NewRecipeActivity : BaseActivity() {
         }
     }
 
-    private fun updateGlassSelection(
-        selected: View,
-        vararg others: View
-    ) {
-        selected.alpha = 1f
-        selected.scaleX = 1.1f
-        selected.scaleY = 1.1f
-
-        others.forEach {
-            it.alpha = 0.5f
-            it.scaleX = 1f
-            it.scaleY = 1f
-        }
-    }
-
-    private fun updateFruitSelection(
-        selected: View,
-        vararg others: View
-    ) {
-        selected.alpha = 1f
-        selected.scaleX = 1.1f
-        selected.scaleY = 1.1f
-
-        others.forEach {
-            it.alpha = 0.5f
-            it.scaleX = 1f
-            it.scaleY = 1f
-        }
-    }
-
-    private fun setupNumberPicker(root: LinearLayout) {
-        val tvValue = root.findViewById<TextView>(R.id.tv_value)
-
-        root.findViewById<Button>(R.id.btn_increase)
-            .setOnClickListener {
-                val current = tvValue.text.toString().toInt()
-                tvValue.text = (current + 1).toString()
-            }
-
-        root.findViewById<Button>(R.id.btn_decrease)
-            .setOnClickListener {
-                val current = tvValue.text.toString().toInt()
-
-                if (current > 0) {
-                    tvValue.text = (current - 1).toString()
-                }
-            }
-    }
+    // ---------------------------------------------------------
+    // TAGS
+    // ---------------------------------------------------------
 
     private fun setupTags() {
-        val tags = listOf(
-            "Fruity",
-            "Sour",
-            "Sweet",
-            "Bitter",
-            "Spicy",
-            "Creamy",
-            "Tropical",
-            "Citrus",
-            "Herbal",
-            "Smooth",
-            "Strong",
-            "Refreshing",
-            "Classic",
-            "Modern",
-            "Exotic"
-        )
+        tagsContainer.removeAllViews()
+        selectedTags.clear()
 
-        val selectedTags = LinkedHashSet<String>()
-        val tagsContainer =
-            findViewById<FlexboxLayout>(R.id.tags_container)
-
-        tags.forEach { tag ->
-            val textView = TextView(this).apply {
+        tagOptions.forEach { tag ->
+            val tagView = TextView(this).apply {
                 text = tag
                 textSize = 12f
-                setTextColor(Color.BLACK)
-                setBackgroundResource(R.drawable.tag_chip_background)
-                setPadding(12, 8, 12, 8)
-                isClickable = true
-                isFocusable = true
+                setTextColor(Color.WHITE)
+                setPadding(9.dp, 6.dp, 9.dp, 6.dp)
+
+                layoutParams = FlexboxLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    setMargins(3.dp, 3.dp, 3.dp, 3.dp)
+                }
+
+                background = createTagBackground(false)
 
                 setOnClickListener {
                     if (selectedTags.contains(tag)) {
                         selectedTags.remove(tag)
-                        setBackgroundResource(R.drawable.tag_chip_background)
-                        setTextColor(Color.BLACK)
+                        background = createTagBackground(false)
                     } else {
                         selectedTags.add(tag)
-                        setBackgroundResource(R.drawable.tag_chip_selected)
-                        setTextColor(Color.WHITE)
+                        background = createTagBackground(true)
                     }
                 }
             }
 
-            val params = FlexboxLayout.LayoutParams(
-                FlexboxLayout.LayoutParams.WRAP_CONTENT,
-                FlexboxLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                setMargins(4, 4, 4, 4)
-            }
-
-            tagsContainer.addView(textView, params)
+            tagsContainer.addView(tagView)
         }
-
-        println("Selected tags: $selectedTags")
     }
 
+    private fun createTagBackground(selected: Boolean): GradientDrawable {
+        return GradientDrawable().apply {
+            cornerRadius = 16.dp.toFloat()
+
+            setColor(
+                if (selected) {
+                    Color.rgb(80, 120, 75)
+                } else {
+                    Color.rgb(90, 65, 48)
+                }
+            )
+
+            setStroke(
+                1.dp,
+                if (selected) {
+                    Color.rgb(190, 225, 175)
+                } else {
+                    Color.rgb(190, 155, 115)
+                }
+            )
+        }
+    }
+
+    // ---------------------------------------------------------
+    // SAVE RECIPE
+    // ---------------------------------------------------------
+
     private fun saveRecipe() {
-        val recipeName = binding.recipeNameInput.text.toString()
+        val name = recipeNameInput.text.toString().trim()
 
-        if (recipeName.isEmpty()) {
+        if (name.isEmpty()) {
+            recipeNameInput.error = "Bitte einen Namen eingeben"
+            return
+        }
+
+        if (ingredientSelections.isEmpty()) {
             Toast.makeText(
                 this,
-                "Bitte Rezeptnamen eingeben",
+                "Bitte mindestens eine Zutat hinzufügen.",
                 Toast.LENGTH_SHORT
             ).show()
             return
         }
 
-        if (selectedGlass == null) {
-            Toast.makeText(
-                this,
-                "Bitte ein Glas auswählen",
-                Toast.LENGTH_SHORT
-            ).show()
-            return
-        }
+        val usedIngredientIds = mutableSetOf<Int>()
 
-        if (selectedColorHex == null) {
-            Toast.makeText(
-                this,
-                "Bitte eine Farbe auswählen",
-                Toast.LENGTH_SHORT
-            ).show()
-            return
-        }
+        for (selection in ingredientSelections) {
+            if (!usedIngredientIds.add(selection.ingredientId)) {
+                Toast.makeText(
+                    this,
+                    "Eine Zutat kann nur einmal pro Cocktail ausgewählt werden.",
+                    Toast.LENGTH_LONG
+                ).show()
+                return
+            }
 
-        if (selectedFruit == null) {
-            Toast.makeText(
-                this,
-                "Bitte eine Frucht auswählen",
-                Toast.LENGTH_SHORT
-            ).show()
-            return
-        }
-
-        val numberPickers = listOf(
-            binding.numberPicker1.getRoot(),
-            binding.numberPicker2.getRoot(),
-            binding.numberPicker3.getRoot(),
-            binding.numberPicker4.getRoot(),
-            binding.numberPicker5.getRoot(),
-            binding.numberPicker6.getRoot()
-        )
-
-        numberPickers.forEachIndexed { index, picker ->
-            pumpValues[index] =
-                picker.findViewById<TextView>(R.id.tv_value)
-                    .text.toString().toIntOrNull() ?: 0
+            if (selection.seconds <= 0) {
+                Toast.makeText(
+                    this,
+                    "Die Zeit muss größer als 0 Sekunden sein.",
+                    Toast.LENGTH_SHORT
+                ).show()
+                return
+            }
         }
 
         val recipe = Recipe(
-            0,
-            recipeName,
-            selectedGlass!!,
-            selectedColorHex!!,
-            selectedFruit!!,
-            pumpValues[0],
-            pumpValues[1],
-            pumpValues[2],
-            pumpValues[3],
-            pumpValues[4],
-            pumpValues[5]
+            name = name,
+            glassImage = selectedGlass,
+            color = selectedColorHex,
+            fruitImage = selectedFruit,
+            tags = selectedTags.toList(),
+            instructionsStart = instructionsStartInput.text
+                .toString()
+                .trim()
+                .ifEmpty { null },
+            instructionsEnd = instructionsEndInput.text
+                .toString()
+                .trim()
+                .ifEmpty { null }
         )
 
+        val saveButton = findViewById<MaterialButton>(
+            R.id.save_recipe_button
+        )
+
+        saveButton.isEnabled = false
+
         lifecycleScope.launch {
-            db.recipeDao().insert(recipe)
+            try {
+                val recipeId = db.recipeDao()
+                    .insert(recipe)
+                    .toInt()
 
-            android.util.Log.d(
-                "RecipeDebug",
-                "Saved recipe: $recipe"
-            )
+                val ingredientsForRecipe = ingredientSelections.map {
+                    RecipeIngredient(
+                        recipeId = recipeId,
+                        ingredientId = it.ingredientId,
+                        seconds = it.seconds
+                    )
+                }
 
-            Toast.makeText(
-                this@NewRecipeActivity,
-                "Rezept gespeichert!",
-                Toast.LENGTH_SHORT
-            ).show()
+                db.recipeIngredientDao().replaceIngredients(
+                    recipeId,
+                    ingredientsForRecipe
+                )
 
-            finish()
+                Toast.makeText(
+                    this@NewRecipeActivity,
+                    "Rezept gespeichert!",
+                    Toast.LENGTH_SHORT
+                ).show()
+
+                finish()
+
+            } catch (e: Exception) {
+                saveButton.isEnabled = true
+
+                Toast.makeText(
+                    this@NewRecipeActivity,
+                    "Fehler beim Speichern: ${e.message}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
     }
+
+    // ---------------------------------------------------------
+    // DP HELPER
+    // ---------------------------------------------------------
+
+    private val Int.dp: Int
+        get() = (this * resources.displayMetrics.density).toInt()
 }

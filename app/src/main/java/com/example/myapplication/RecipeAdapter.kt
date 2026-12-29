@@ -2,9 +2,11 @@
 package com.example.myapplication
 
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.view.LayoutInflater
-import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.drawable.DrawableCompat
 import androidx.lifecycle.LifecycleOwner
@@ -39,7 +41,10 @@ class RecipeAdapter(
         return RecipeViewHolder(binding)
     }
 
-    override fun onBindViewHolder(holder: RecipeViewHolder, position: Int) {
+    override fun onBindViewHolder(
+        holder: RecipeViewHolder,
+        position: Int
+    ) {
         holder.bind(items[position])
     }
 
@@ -53,6 +58,7 @@ class RecipeAdapter(
             binding.tvRecipeName.text = recipe.name
             binding.tvRecipeId.text = recipe.id.toString()
 
+            // Glass image
             val glassImageName = recipe.glassImage ?: "drink"
 
             val glassInsideId = getDrawableId("${glassImageName}_inside")
@@ -65,29 +71,139 @@ class RecipeAdapter(
             )?.mutate()
 
             if (glassDrawable != null) {
-                DrawableCompat.setTint(
-                    glassDrawable,
-                    Color.parseColor(recipe.color ?: "#FFFFFF")
-                )
+                try {
+                    DrawableCompat.setTint(
+                        glassDrawable,
+                        Color.parseColor(recipe.color ?: "#FFFFFF")
+                    )
+                } catch (_: IllegalArgumentException) {
+                    DrawableCompat.setTint(
+                        glassDrawable,
+                        Color.WHITE
+                    )
+                }
+
                 binding.ivGlass.setImageDrawable(glassDrawable)
             } else {
                 binding.ivGlass.setImageResource(glassInsideId)
             }
 
-            binding.ivGlassOutline.setImageResource(glassOutlineId)
+            if (glassOutlineId != 0) {
+                binding.ivGlassOutline.setImageResource(glassOutlineId)
+            }
 
+            // Fruit image
             val fruitImage = recipe.fruitImage ?: "mango"
-            binding.ivFruit.setImageResource(getDrawableId(fruitImage))
+            val fruitId = getDrawableId(fruitImage)
 
-            binding.tvPump1.text = recipe.pump1.toString()
-            binding.tvPump2.text = recipe.pump2.toString()
-            binding.tvPump3.text = recipe.pump3.toString()
-            binding.tvPump4.text = recipe.pump4.toString()
-            binding.tvPump5.text = recipe.pump5.toString()
-            binding.tvPump6.text = recipe.pump6.toString()
+            if (fruitId != 0) {
+                binding.ivFruit.setImageResource(fruitId)
+            }
 
+            // Load ingredients dynamically
+            loadRecipeIngredients(recipe)
+
+            // Delete button
             binding.btnDeleteRecipe.setOnClickListener {
                 deleteRecipe(recipe)
+            }
+        }
+
+        private fun loadRecipeIngredients(recipe: Recipe) {
+            val container = binding.recipeIngredientsContainer
+
+            // Clear previous entries because RecyclerView reuses views.
+            container.removeAllViews()
+
+            // Identify which recipe this container currently represents.
+            container.tag = recipe.id
+
+            val context = itemView.context
+            if (context !is LifecycleOwner) return
+
+            val db = AppDatabase.getDatabase(context)
+
+            context.lifecycleScope.launch {
+                try {
+                    // Get all ingredient relationships for this recipe.
+                    val recipeIngredients = db.recipeIngredientDao()
+                        .getIngredientsForRecipe(recipe.id)
+
+                    val displayIngredients = recipeIngredients.mapNotNull { entry ->
+                        val ingredient = db.ingredientDao()
+                            .getIngredientById(entry.ingredientId)
+
+                        ingredient?.let {
+                            Pair(it, entry.seconds)
+                        }
+                    }
+
+                    // The holder may have been recycled while loading.
+                    if (container.tag != recipe.id) return@launch
+
+                    container.removeAllViews()
+
+                    if (displayIngredients.isEmpty()) {
+                        val emptyText = TextView(context).apply {
+                            text = "Keine Zutaten"
+                            textSize = 12f
+                            setTextColor(Color.DKGRAY)
+                        }
+                        container.addView(emptyText)
+                        return@launch
+                    }
+
+                    // Always show exactly 6 cells (3 columns x 2 rows).
+                    for (index in 0 until 6) {
+
+                        val ingredientText = TextView(context).apply {
+                            textSize = 16f
+                            setTextColor(Color.parseColor("#222222"))
+                            maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                            setPadding(dp(2), dp(3), dp(2), dp(3))
+
+                            if (index < displayIngredients.size) {
+                                val (ingredient, seconds) = displayIngredients[index]
+                                text = "${ingredient.name} ${seconds} Sek."
+                            } else {
+                                // Empty cell to preserve the two-row layout.
+                                text = ""
+                            }
+
+                            layoutParams = android.widget.GridLayout.LayoutParams().apply {
+                                width = 0
+                                height = dp(22)
+
+                                columnSpec = android.widget.GridLayout.spec(
+                                    android.widget.GridLayout.UNDEFINED,
+                                    1f
+                                )
+
+                                rowSpec = android.widget.GridLayout.spec(
+                                    index / 3
+                                )
+
+                                setMargins(dp(2), dp(1), dp(2), dp(1))
+                            }
+                        }
+
+                        container.addView(ingredientText)
+                    }
+
+                } catch (e: Exception) {
+                    if (container.tag == recipe.id) {
+                        container.removeAllViews()
+
+                        val errorText = TextView(context).apply {
+                            text = "Zutaten konnten nicht geladen werden"
+                            textSize = 11f
+                            setTextColor(Color.RED)
+                        }
+
+                        container.addView(errorText)
+                    }
+                }
             }
         }
 
@@ -111,6 +227,10 @@ class RecipeAdapter(
                 "drawable",
                 itemView.context.packageName
             )
+        }
+
+        private fun dp(value: Int): Int {
+            return (value * itemView.context.resources.displayMetrics.density).toInt()
         }
     }
 }

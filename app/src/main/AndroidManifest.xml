@@ -20,6 +20,18 @@
             android:screenOrientation="landscape" />
 
         <activity
+            android:name=".StatisticsActivity"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
+
+        <activity
+            android:name=".IngredientActivity"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
+
+        <activity
             android:name=".NewRecipeActivity"
             android:exported="false"
             android:screenOrientation="landscape" />

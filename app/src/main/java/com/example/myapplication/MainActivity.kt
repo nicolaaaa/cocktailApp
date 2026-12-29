@@ -10,41 +10,46 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.drawable.DrawableCompat
 import androidx.lifecycle.lifecycleScope
 import com.example.myapplication.data.AppDatabase
+import com.example.myapplication.data.CocktailHistory
 import com.example.myapplication.data.Recipe
 import com.example.myapplication.databinding.ActivityMainBinding
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.launch
 
 class MainActivity : BaseActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var db: AppDatabase
     private lateinit var arduino: ArduinoUsbManager
+    private lateinit var preferencesManager: PreferencesManager
 
     private var textView: TextView? = null
     private var isFirstLaunch = true
     private var isDispensing = false
-    private lateinit var preferencesManager: PreferencesManager
+    private var validationJob: Job? = null
+
+    private data class DispenseStep(
+        val pumpNumber: Int,
+        val seconds: Int
+    )
+
     private val greeting = "Hello..."
 
     private val fullText =
         "Wähle eine Cocktail Nummer \n" +
                 " oder Spinne Glücksrad für zufälligen Cocktail\n"
-//                " -> Cocktail Vorschlag basierend auf Tag (To Do)"
 
     private val next =
         "Was möchtest du als nächstes tun?\n\n" +
                 " -> Wähle eine Cocktail Nummer\n" +
                 " -> Spin das Glückrad für zufälligen Drink\n"
-//                " -> Cocktail Vorschlag (To Do)"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,8 +60,12 @@ class MainActivity : BaseActivity() {
         applyModeBackground(binding.root)
 
         db = AppDatabase.getDatabase(this)
+
         textView = binding.ivPlaceholderText
         textView?.setTextColor(Color.BLACK)
+
+        // Preferences
+        preferencesManager = PreferencesManager(this)
 
         // Arduino connection
         arduino = ArduinoUsbManager(
@@ -65,7 +74,6 @@ class MainActivity : BaseActivity() {
                 updateArduinoStatus(status)
             },
             onMessage = { message ->
-                // Arduino response, e.g. "All pumps stopped!"
                 println("Arduino: $message")
             }
         )
@@ -82,15 +90,12 @@ class MainActivity : BaseActivity() {
             startActivity(Intent(this, AdminActivity::class.java))
         }
 
-//        binding.btnRandom.setOnClickListener {
-//            startActivity(
-//                Intent(this, SpinWheelActivity::class.java)
-//            )
-//        }
         binding.btnRandom.setOnClickListener {
-            spinWheelLauncher.launch(
-                Intent(this, SpinWheelActivity::class.java),
-            )
+            if (!isDispensing) {
+                spinWheelLauncher.launch(
+                    Intent(this, SpinWheelActivity::class.java)
+                )
+            }
         }
 
         // Number buttons
@@ -129,8 +134,7 @@ class MainActivity : BaseActivity() {
             }
         }
 
-        // Preferences and placeholder image
-        preferencesManager = PreferencesManager(this)
+        // Placeholder image
         if (preferencesManager.isHulaMode()) {
             binding.ivPlaceholder.setImageResource(R.drawable.hawaii)
         } else {
@@ -139,6 +143,7 @@ class MainActivity : BaseActivity() {
 
         // Send button
         binding.btnSend.setOnClickListener {
+
             if (isDispensing) {
                 return@setOnClickListener
             }
@@ -155,29 +160,34 @@ class MainActivity : BaseActivity() {
             if (recipeId == null) {
                 Toast.makeText(
                     this,
-                    "Invalid ID",
+                    "Ungültige Nummer",
                     Toast.LENGTH_SHORT
                 ).show()
                 return@setOnClickListener
             }
 
-//            if (!arduino.isReady) {
-//                Toast.makeText(
-//                    this,
-//                    "Arduino is not ready yet.",
-//                    Toast.LENGTH_SHORT
-//                ).show()
-//                return@setOnClickListener
-//            }
-
             lifecycleScope.launch {
-                val recipe = db.recipeDao().getRecipeById(recipeId)
+
+                val recipe = db.recipeDao()
+                    .getRecipeById(recipeId)
 
                 if (recipe == null) {
                     Toast.makeText(
                         this@MainActivity,
-                        "Recipe not found",
+                        "Rezept nicht gefunden",
                         Toast.LENGTH_SHORT
+                    ).show()
+                    return@launch
+                }
+
+                // Check all ingredient assignments before dispensing.
+                val plan = loadDispensePlan(recipe.id)
+
+                if (plan == null) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Cocktail nicht bereit! Bitte alle Zutaten-Pumpen zuweisen.",
+                        Toast.LENGTH_LONG
                     ).show()
                     return@launch
                 }
@@ -186,7 +196,7 @@ class MainActivity : BaseActivity() {
             }
         }
 
-        // Automatically check recipe ID whenever input changes
+        // Validate recipe number whenever input changes.
         binding.txtInputDisplay.addTextChangedListener(
             object : android.text.TextWatcher {
 
@@ -207,47 +217,54 @@ class MainActivity : BaseActivity() {
                 override fun afterTextChanged(
                     s: android.text.Editable?
                 ) {
+
                     val inputText = s.toString()
 
-                    if (inputText.isNotEmpty()) {
-                        val recipeId = inputText.toIntOrNull()
+                    validationJob?.cancel()
 
-                        if (recipeId != null) {
-                            lifecycleScope.launch {
-                                val recipe = db.recipeDao()
-                                    .getRecipeById(recipeId)
-
-                                if (recipe != null) {
-                                    binding.txtInputDisplay.setTextColor(
-                                        Color.GREEN
-                                    )
-                                    displayRecipe(recipe)
-                                } else {
-                                    binding.txtInputDisplay.setTextColor(
-                                        Color.RED
-                                    )
-                                    clearRecipeDisplay()
-                                }
-                            }
-                            return
-                        }
-
-                        binding.txtInputDisplay.setTextColor(
-                            Color.RED
-                        )
+                    if (inputText.isBlank()) {
+                        binding.txtInputDisplay.setTextColor(Color.BLACK)
                         clearRecipeDisplay()
                         return
                     }
 
-                    binding.txtInputDisplay.setTextColor(
-                        Color.BLACK
-                    )
-                    clearRecipeDisplay()
+                    val recipeId = inputText.toIntOrNull()
+
+                    if (recipeId == null) {
+                        binding.txtInputDisplay.setTextColor(Color.RED)
+                        clearRecipeDisplay()
+                        return
+                    }
+
+                    validationJob = lifecycleScope.launch {
+
+                        val recipe = db.recipeDao()
+                            .getRecipeById(recipeId)
+
+                        val plan = if (recipe != null) {
+                            loadDispensePlan(recipeId)
+                        } else {
+                            null
+                        }
+
+                        // Ignore outdated validation results.
+                        if (binding.txtInputDisplay.text.toString() != inputText) {
+                            return@launch
+                        }
+
+                        if (recipe != null && plan != null) {
+                            binding.txtInputDisplay.setTextColor(Color.GREEN)
+                            displayRecipe(recipe)
+                        } else {
+                            binding.txtInputDisplay.setTextColor(Color.RED)
+                            clearRecipeDisplay()
+                        }
+                    }
                 }
             }
         )
 
-        // Load all recipes (original startup database check)
+        // Load all recipes (startup database check).
         lifecycleScope.launch {
             val recipes = db.recipeDao().getAllRecipes()
 
@@ -263,64 +280,98 @@ class MainActivity : BaseActivity() {
         }
     }
 
-    private fun updateArduinoStatus(status: String) {
-        binding.tvArduinoStatus.text = "Arduino: $status"
+    // ----------------------------------------------------
+    // DYNAMIC INGREDIENT / PUMP LOOKUP
+    // ----------------------------------------------------
 
-        val lowerStatus = status.lowercase(Locale.ROOT)
+    private suspend fun loadDispensePlan(
+        recipeId: Int
+    ): List<DispenseStep>? {
 
-        binding.tvArduinoStatus.setBackgroundResource(
-            if (arduino.isReady) R.drawable.bg_arduino_status_green
-            else R.drawable.bg_arduino_status
-        )
+        val recipeIngredients =
+            db.recipeIngredientDao()
+                .getIngredientsForRecipe(recipeId)
+
+        if (recipeIngredients.isEmpty()) {
+            return null
+        }
+
+        val steps = mutableListOf<DispenseStep>()
+
+        for (recipeIngredient in recipeIngredients) {
+
+            if (recipeIngredient.seconds <= 0) {
+                return null
+            }
+
+            val ingredient = db.ingredientDao()
+                .getIngredientById(recipeIngredient.ingredientId)
+                ?: return null
+
+            val pumpNumber = ingredient.pumpNumber
+                ?: return null
+
+            if (pumpNumber !in 1..8) {
+                return null
+            }
+
+            steps.add(
+                DispenseStep(
+                    pumpNumber = pumpNumber,
+                    seconds = recipeIngredient.seconds
+                )
+            )
+        }
+
+        return steps.sortedBy { it.pumpNumber }
     }
+
+    // ----------------------------------------------------
+    // DISPENSING
+    // ----------------------------------------------------
 
     private suspend fun dispenseRecipe(
         recipe: Recipe,
         preferencesManager: PreferencesManager
     ) {
+
         if (isDispensing) return
 
-//        if (!arduino.isReady) {
-//            Toast.makeText(
-//                this,
-//                "Arduino is not ready.",
-//                Toast.LENGTH_SHORT
-//            ).show()
-//            return
-//        }
+        // Always load the latest pump assignments.
+        val pumpSteps = loadDispensePlan(recipe.id)
 
-        val pumpDurations = listOf(
-            recipe.pump1,
-            recipe.pump2,
-            recipe.pump3,
-            recipe.pump4,
-            recipe.pump5,
-            recipe.pump6
-        )
-
-        val totalSeconds = pumpDurations.sumOf {
-            it.coerceAtLeast(0).toLong()
-        }
-
-        if (totalSeconds == 0L) {
+        if (pumpSteps == null) {
             Toast.makeText(
                 this,
-                "This recipe has no pump quantities configured.",
+                "Cocktail nicht bereit! Bitte alle Zutaten-Pumpen zuweisen.",
                 Toast.LENGTH_LONG
             ).show()
             return
         }
 
+//        if (!arduino.isReady) {
+//            Toast.makeText(
+//                this,
+//                "Arduino ist nicht verbunden!",
+//                Toast.LENGTH_LONG
+//            ).show()
+//            return
+//        }
+
         isDispensing = true
 
-        val activePumpCount = pumpDurations.count { it > 0 }
+        val totalSeconds = pumpSteps.sumOf {
+            it.seconds.toLong()
+        }
 
-        val breakCount = (activePumpCount - 1).coerceAtLeast(0)
+        val breakCount = (pumpSteps.size - 1).coerceAtLeast(0)
 
         val loadingDuration =
             (totalSeconds * 1000L) + (breakCount * 1000L)
 
+        // Loading dialog
         if (preferencesManager.isZauberMode()) {
+
             LoadingDialog(
                 this,
                 LoadingColors(
@@ -334,7 +385,9 @@ class MainActivity : BaseActivity() {
             ).showForDuration(loadingDuration) {
                 binding.txtInputDisplay.setText("")
             }
+
         } else {
+
             LoadingDialog(
                 this,
                 LoadingColors(
@@ -352,56 +405,99 @@ class MainActivity : BaseActivity() {
 
         Toast.makeText(
             this,
-            "${recipe.name}",
+            recipe.name,
             Toast.LENGTH_SHORT
         ).show()
 
+        var historyRecorded = false
+
         try {
-            var hasActivatedPump = false
 
-            for ((index, seconds) in pumpDurations.withIndex()) {
+            if (!arduino.isReady) {
 
-                if (seconds <= 0) continue
+                // Simulation mode: no Arduino commands.
+                android.util.Log.d(
+                    "CocktailDispensing",
+                    "Simulation mode: ${recipe.name}"
+                )
 
-//                if (!arduino.isReady) {
-//                    Toast.makeText(
-//                        this,
-//                        "Arduino connection lost!",
-//                        Toast.LENGTH_LONG
-//                    ).show()
-//                    break
-//                }
+                delay(loadingDuration)
 
-                // Wait 1 second between two active pumps.
-                if (hasActivatedPump) {
-                    delay(1000L)
-                }
+            } else {
 
-                val pumpNumber = index + 1
-                val command = "$pumpNumber,$seconds"
+                var historyRecorded = false
 
-                if(arduino.isReady) {
+                for ((index, step) in pumpSteps.withIndex()) {
+
+                    if (!arduino.isReady) {
+                        Toast.makeText(
+                            this,
+                            "Arduino-Verbindung verloren! Simulation abgebrochen.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        break
+                    }
+
+                    if (index > 0) {
+                        delay(1000L)
+                    }
+
+                    val command = "${step.pumpNumber},${step.seconds}"
 
                     val sent = arduino.sendCommand(command)
 
                     if (!sent) {
                         Toast.makeText(
                             this,
-                            "Could not activate pump $pumpNumber",
+                            "Pumpe ${step.pumpNumber} konnte nicht aktiviert werden!",
                             Toast.LENGTH_LONG
                         ).show()
                         break
                     }
+
+                    if (!historyRecorded) {
+                        try {
+                            db.cocktailHistoryDao().insert(
+                                CocktailHistory(
+                                    recipeId = recipe.id,
+                                    recipeName = recipe.name
+                                )
+                            )
+                            historyRecorded = true
+                        } catch (e: Exception) {
+                            android.util.Log.e(
+                                "CocktailStatistics",
+                                "Could not save cocktail history",
+                                e
+                            )
+                        }
+                    }
+
+                    delay(step.seconds * 1000L)
                 }
+            }
 
-                hasActivatedPump = true
-
-                // Wait until this pump has finished.
-                delay(seconds * 1000L)
+            // Record simulated cocktails too.
+            if (!arduino.isReady) {
+                try {
+                    db.cocktailHistoryDao().insert(
+                        CocktailHistory(
+                            recipeId = recipe.id,
+                            recipeName = recipe.name
+                        )
+                    )
+                } catch (e: Exception) {
+                    android.util.Log.e(
+                        "CocktailStatistics",
+                        "Could not save simulated cocktail history",
+                        e
+                    )
+                }
             }
 
         } finally {
-            // Safety stop after the recipe is finished or interrupted.
+
+            // Only send stop command when Arduino is connected.
             if (arduino.isReady) {
                 arduino.sendCommand("0")
             }
@@ -410,33 +506,29 @@ class MainActivity : BaseActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
+    // ----------------------------------------------------
+    // ARDUINO STATUS
+    // ----------------------------------------------------
 
-        val text = textView ?: return
+    private fun updateArduinoStatus(status: String) {
 
-        if (text.text.toString().isBlank()) {
-            if (isFirstLaunch) {
-                isFirstLaunch = false
+        binding.tvArduinoStatus.text = "Arduino: $status"
 
-                typewriterAnimation(text, greeting, 1000) {
-                    text.postDelayed({
-                        text.text = ""
-                        typewriterAnimation(text, fullText, 1000)
-                    }, 2000)
-                }
+        binding.tvArduinoStatus.setBackgroundResource(
+            if (arduino.isReady) {
+                R.drawable.bg_arduino_status_green
             } else {
-                text.text = next
+                R.drawable.bg_arduino_status
             }
-        }
+        )
     }
 
-    override fun onDestroy() {
-        arduino.disconnect()
-        super.onDestroy()
-    }
+    // ----------------------------------------------------
+    // RECIPE DISPLAY
+    // ----------------------------------------------------
 
     private fun displayRecipe(recipe: Recipe) {
+
         binding.recipeDisplayContainer.visibility = View.VISIBLE
         binding.ivPlaceholderContainer.visibility = View.GONE
 
@@ -460,8 +552,8 @@ class MainActivity : BaseActivity() {
 
         val glassInsideDrawable: Drawable? = drawable?.mutate()
 
-
         if (glassInsideDrawable != null) {
+
             val color = recipe.color ?: "#FFFFFF"
 
             DrawableCompat.setTint(
@@ -475,7 +567,6 @@ class MainActivity : BaseActivity() {
 
         } else {
             binding.ivGlassDisplay.setImageResource(glassInsideId)
-
         }
 
         val fruitImage = recipe.fruitImage ?: "mango"
@@ -484,6 +575,7 @@ class MainActivity : BaseActivity() {
         binding.ivFruitDisplay.setImageResource(fruitDrawableId)
 
         binding.ivGlassDisplay.post {
+
             val glassWidth = binding.ivGlassDisplay.width
             val fruitSize = binding.ivGlassDisplay.height / 2
 
@@ -501,6 +593,7 @@ class MainActivity : BaseActivity() {
     }
 
     private fun clearRecipeDisplay() {
+
         binding.recipeDisplayContainer.visibility = View.GONE
         binding.ivPlaceholderContainer.visibility = View.VISIBLE
 
@@ -508,6 +601,7 @@ class MainActivity : BaseActivity() {
     }
 
     private fun getDrawableId(name: String): Int {
+
         return resources.getIdentifier(
             name.lowercase(Locale.ROOT),
             "drawable",
@@ -515,6 +609,9 @@ class MainActivity : BaseActivity() {
         )
     }
 
+    // ----------------------------------------------------
+    // TYPEWRITER ANIMATION
+    // ----------------------------------------------------
 
     private fun typewriterAnimation(
         textView: TextView,
@@ -522,6 +619,7 @@ class MainActivity : BaseActivity() {
         durationMs: Long = 2000,
         onComplete: (() -> Unit)? = null
     ) {
+
         if (text.isEmpty()) {
             onComplete?.invoke()
             return
@@ -530,12 +628,15 @@ class MainActivity : BaseActivity() {
         val characterDelay = durationMs / text.length
 
         fun appendNextCharacter(index: Int) {
+
             if (index < text.length) {
+
                 textView.append(text[index].toString())
 
                 textView.postDelayed({
                     appendNextCharacter(index + 1)
                 }, characterDelay)
+
             } else {
                 onComplete?.invoke()
             }
@@ -544,20 +645,40 @@ class MainActivity : BaseActivity() {
         appendNextCharacter(0)
     }
 
+    // ----------------------------------------------------
+    // ACTIVITY RESULT: SPIN WHEEL
+    // ----------------------------------------------------
+
     private val spinWheelLauncher =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { result ->
 
             if (result.resultCode == RESULT_OK) {
-                val recipeId = result.data?.getIntExtra("recipe_id", -1) ?: -1
+
+                val recipeId =
+                    result.data?.getIntExtra("recipe_id", -1) ?: -1
 
                 if (recipeId != -1) {
-                    lifecycleScope.launch {
-                        val recipe = db.recipeDao()
-                            .getAllRecipes()
-                            .firstOrNull { it.id == recipeId }
 
+                    lifecycleScope.launch {
+
+                        val recipe = db.recipeDao()
+                            .getRecipeById(recipeId)
 
                         if (recipe != null) {
+
+                            val plan = loadDispensePlan(recipe.id)
+
+                            if (plan == null) {
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    "Dieser Cocktail ist nicht bereit!",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                return@launch
+                            }
+
                             displayRecipe(recipe)
                             dispenseRecipe(recipe, preferencesManager)
                         }
@@ -565,4 +686,47 @@ class MainActivity : BaseActivity() {
                 }
             }
         }
+
+    // ----------------------------------------------------
+    // LIFECYCLE
+    // ----------------------------------------------------
+
+    override fun onResume() {
+        super.onResume()
+
+        val text = textView ?: return
+
+        if (text.text.toString().isBlank()) {
+
+            if (isFirstLaunch) {
+
+                isFirstLaunch = false
+
+                typewriterAnimation(text, greeting, 1000) {
+
+                    text.postDelayed({
+
+                        text.text = ""
+
+                        typewriterAnimation(text, fullText, 1000)
+
+                    }, 2000)
+                }
+
+            } else {
+                text.text = next
+            }
+        }
+    }
+
+    override fun onDestroy() {
+
+        validationJob?.cancel()
+
+        if (::arduino.isInitialized) {
+            arduino.disconnect()
+        }
+
+        super.onDestroy()
+    }
 }

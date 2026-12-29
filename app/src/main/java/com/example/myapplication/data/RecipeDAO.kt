@@ -11,7 +11,7 @@ import androidx.room.Update
 interface RecipeDao {
 
     @Insert
-    suspend fun insert(recipe: Recipe)
+    suspend fun insert(recipe: Recipe): Long
 
     @Update
     suspend fun update(recipe: Recipe)
@@ -19,7 +19,7 @@ interface RecipeDao {
     @Delete
     suspend fun delete(recipe: Recipe)
 
-    @Query("SELECT * FROM recipes")
+    @Query("SELECT * FROM recipes ORDER BY name COLLATE NOCASE")
     suspend fun getAllRecipes(): List<Recipe>
 
     @Query("SELECT * FROM recipes WHERE id = :id")
