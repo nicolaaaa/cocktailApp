@@ -65,7 +65,9 @@
 
         <activity
             android:name=".SpinWheelActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
 
     </application>
 

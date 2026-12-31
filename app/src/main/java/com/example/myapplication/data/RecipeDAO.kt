@@ -19,7 +19,7 @@ interface RecipeDao {
     @Delete
     suspend fun delete(recipe: Recipe)
 
-    @Query("SELECT * FROM recipes ORDER BY name COLLATE NOCASE")
+    @Query("SELECT * FROM recipes ORDER BY id ASC")
     suspend fun getAllRecipes(): List<Recipe>
 
     @Query("SELECT * FROM recipes WHERE id = :id")

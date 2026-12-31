@@ -9,128 +9,135 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
-import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.drawable.DrawableCompat
 import androidx.lifecycle.lifecycleScope
 import com.example.myapplication.data.AppDatabase
+import com.example.myapplication.data.Recipe
+import com.example.myapplication.databinding.ActivitySpinWheelBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.example.myapplication.data.Recipe
-import com.example.myapplication.databinding.ActivitySpinWheelBinding
-import com.example.myapplication.databinding.MenuBinding
-import com.google.android.material.button.MaterialButton
 import java.util.Locale
-
 
 class SpinWheelActivity : BaseActivity() {
 
     private lateinit var binding: ActivitySpinWheelBinding
-
     private lateinit var database: AppDatabase
 
     private var recipes = emptyList<Recipe>()
+    private var selectedRecipe: Recipe? = null
+    private var isSpinning = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
 
         binding = ActivitySpinWheelBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
         applyModeBackground(binding.root)
 
+        database = AppDatabase.getDatabase(this)
 
-        findViewById<MaterialButton>(R.id.btn_back).setOnClickListener {
+        findViewById<View>(R.id.btn_back).setOnClickListener {
             finish()
         }
 
-        findViewById<TextView>(R.id.appbar_title).text = "Glücksrad"
+        findViewById<TextView>(R.id.appbar_title).text = "Cocktail Slot Machine"
 
-        database = AppDatabase.getDatabase(this)
+        // Initially hide the result buttons.
+        binding.slotResultButtons.visibility = View.GONE
 
+        // Load all recipes.
         loadRecipes()
 
+        // Spin button.
         binding.spinWheel.setOnClickListener {
+            if (recipes.isEmpty() || isSpinning) return@setOnClickListener
 
-//            binding.btnSpin.isEnabled = false
+            isSpinning = true
 
-            binding.spinWheel.spin { selected ->
+            // Hide any previous result.
+            selectedRecipe = null
+            binding.slotResultButtons.visibility = View.GONE
+            binding.recipeDisplayContainer.visibility = View.GONE
 
-                if (selected.recipeId != null) {
+            // Pull the lever down immediately.
+            binding.spinWheel.setLeverDown()
+            binding.spinWheel.hideStartText()
 
-                    val recipe = recipes.firstOrNull {
-                        it.id == selected.recipeId
-                    }
+            // Choose a random cocktail.
+            val selectedIndex = recipes.indices.random()
+            val recipe = recipes[selectedIndex]
 
-                    if (recipe != null) {
-                        displayRecipe(recipe)
+            // Start the slot animation.
+            binding.spinWheel.spin(selectedIndex) {
 
+                isSpinning = false
+                selectedRecipe = recipe
 
-                        binding.recipeDisplayContainer.setOnClickListener {
-                            val resultIntent = Intent().apply {
-                                putExtra("recipe_id", recipe.id)
-                            }
+                // Show the selected cocktail.
+                displayRecipe(recipe)
 
-                            setResult(RESULT_OK, resultIntent)
-                            finish()
-                        }
-//                        binding.tvWheelResult.text =
-//                            "🍹 ${recipe.name}!"
-                    }
-
-
-
-                } else {
-//                    binding.tvWheelResult.text =
-//                        "😈 LOSE! Better luck next time!"
-                }
-
-//                binding.btnSpin.isEnabled = true
+                // Show both buttons after the animation.
+                binding.slotResultButtons.visibility = View.VISIBLE
+                binding.slotResultButtons.bringToFront()
             }
+        }
+
+        // MIX: return the selected recipe to MainActivity.
+        binding.btnMix.setOnClickListener {
+            val recipe = selectedRecipe ?: return@setOnClickListener
+
+            val resultIntent = Intent().apply {
+                putExtra("recipe_id", recipe.id)
+            }
+
+            setResult(RESULT_OK, resultIntent)
+            finish()
+        }
+
+        // NOCH EIN VERSUCH: hide the result and reset the machine.
+        binding.btnTryAgain.setOnClickListener {
+            selectedRecipe = null
+
+            binding.slotResultButtons.visibility = View.GONE
+            binding.recipeDisplayContainer.visibility = View.GONE
+
+            binding.spinWheel.visibility = View.VISIBLE
+
+            // Move the lever back up.
+            binding.spinWheel.setLeverUp()
         }
     }
 
     private fun loadRecipes() {
-
         lifecycleScope.launch {
-
             recipes = withContext(Dispatchers.IO) {
-                database.recipeDao().getAllRecipes()
+                val allRecipes = database.recipeDao().getAllRecipes()
+
+                allRecipes.filter { recipe ->
+                    val recipeIngredients =
+                        database.recipeIngredientDao()
+                            .getIngredientsForRecipe(recipe.id)
+
+                    // Recipes without ingredients are not ready.
+                    if (recipeIngredients.isEmpty()) {
+                        return@filter false
+                    }
+
+                    // Every ingredient must have an assigned pump.
+                    recipeIngredients.all { recipeIngredient ->
+                        val ingredient =
+                            database.ingredientDao()
+                                .getIngredientById(recipeIngredient.ingredientId)
+
+                        ingredient?.pumpNumber != null
+                    }
+                }
             }
 
-            if (recipes.isEmpty()) {
-//                binding.tvWheelResult.text =
-//                    "No cocktails found!"
-
-//                binding.btnSpin.isEnabled = false
-                return@launch
-            }
-
-            val segments = mutableListOf<WheelSegment>()
-
-            // Add every cocktail
-            recipes.forEach { recipe ->
-                segments.add(
-                    WheelSegment(
-                        label = recipe.name,
-                        recipeId = recipe.id
-                    )
-                )
-            }
-
-            // Add losing segments
-//            repeat(3) {
-//                segments.add(
-//                    WheelSegment("LOSE")
-//                )
-//            }
-
-            segments.shuffle()
-
-            binding.spinWheel.setSegments(segments)
+            binding.spinWheel.setItems(recipes.map { it.name })
         }
     }
 
@@ -142,22 +149,15 @@ class SpinWheelActivity : BaseActivity() {
 
         val glassImageName = recipe.glassImage ?: "drink"
 
-        val glassInsideId =
-            getDrawableId("${glassImageName}_inside")
+        val glassInsideId = getDrawableId("${glassImageName}_inside")
+        val glassOutlineId = getDrawableId("${glassImageName}_outline")
 
-        val glassOutlineId =
-            getDrawableId("${glassImageName}_outline")
-
-        val drawable = ResourcesCompat.getDrawable(
-            resources,
-            glassInsideId,
-            null
-        )
+        val drawable: Drawable? =
+            ResourcesCompat.getDrawable(resources, glassInsideId, null)
 
         binding.ivGlassOutline.setImageResource(glassOutlineId)
 
-        val glassInsideDrawable: Drawable? = drawable?.mutate()
-
+        val glassInsideDrawable = drawable?.mutate()
 
         if (glassInsideDrawable != null) {
             val color = recipe.color ?: "#FFFFFF"
@@ -167,13 +167,9 @@ class SpinWheelActivity : BaseActivity() {
                 Color.parseColor(color)
             )
 
-            binding.ivGlassDisplay.setImageDrawable(
-                glassInsideDrawable
-            )
-
+            binding.ivGlassDisplay.setImageDrawable(glassInsideDrawable)
         } else {
             binding.ivGlassDisplay.setImageResource(glassInsideId)
-
         }
 
         val fruitImage = recipe.fruitImage ?: "mango"
@@ -181,27 +177,22 @@ class SpinWheelActivity : BaseActivity() {
 
         binding.ivFruitDisplay.setImageResource(fruitDrawableId)
 
+        // Position the fruit on the glass.
         binding.ivGlassDisplay.post {
             val glassWidth = binding.ivGlassDisplay.width
             val fruitSize = binding.ivGlassDisplay.height / 2
 
-            val params = binding.ivFruitDisplay.layoutParams
-                    as FrameLayout.LayoutParams
+            val params =
+                binding.ivFruitDisplay.layoutParams as FrameLayout.LayoutParams
 
             params.width = fruitSize
             params.height = fruitSize
-            params.leftMargin = glassWidth / 2
+            params.leftMargin = glassWidth
             params.bottomMargin = 0
-            params.gravity = Gravity.BOTTOM or Gravity.END
+            params.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
 
             binding.ivFruitDisplay.layoutParams = params
         }
-    }
-
-    private fun clearRecipeDisplay() {
-        binding.recipeDisplayContainer.visibility = View.GONE
-        binding.spinWheel.visibility = View.VISIBLE
-
     }
 
     private fun getDrawableId(name: String): Int {
@@ -211,6 +202,4 @@ class SpinWheelActivity : BaseActivity() {
             packageName
         )
     }
-
-
 }

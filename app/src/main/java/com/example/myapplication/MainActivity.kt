@@ -1,6 +1,7 @@
 
 package com.example.myapplication
 
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.Drawable
@@ -22,6 +23,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.StyleSpan
+import android.text.style.RelativeSizeSpan
+import android.graphics.Typeface
 
 class MainActivity : BaseActivity() {
 
@@ -283,7 +289,6 @@ class MainActivity : BaseActivity() {
     // ----------------------------------------------------
     // DYNAMIC INGREDIENT / PUMP LOOKUP
     // ----------------------------------------------------
-
     private suspend fun loadDispensePlan(
         recipeId: Int
     ): List<DispenseStep>? {
@@ -329,36 +334,57 @@ class MainActivity : BaseActivity() {
     // ----------------------------------------------------
     // DISPENSING
     // ----------------------------------------------------
-
-    private suspend fun dispenseRecipe(
+    private fun dispenseRecipe(
         recipe: Recipe,
         preferencesManager: PreferencesManager
     ) {
-
         if (isDispensing) return
 
-        // Always load the latest pump assignments.
-        val pumpSteps = loadDispensePlan(recipe.id)
+        isDispensing = true
 
-        if (pumpSteps == null) {
+        lifecycleScope.launch {
+            try {
+                startRecipeFlow(recipe, preferencesManager)
+            } catch (e: Exception) {
+                android.util.Log.e("CocktailDispensing", "Recipe flow failed", e)
+                Toast.makeText(
+                    this@MainActivity,
+                    "Fehler beim Zubereiten des Cocktails!",
+                    Toast.LENGTH_LONG
+                ).show()
+                isDispensing = false
+            }
+        }
+    }
+
+    private suspend fun startRecipeFlow(
+        recipe: Recipe,
+        preferencesManager: PreferencesManager
+    ) {
+        val plan = loadDispensePlan(recipe.id)
+
+        if (plan == null) {
             Toast.makeText(
-                this,
-                "Cocktail nicht bereit! Bitte alle Zutaten-Pumpen zuweisen.",
+                this@MainActivity,
+                "Cocktail ist nicht vollständig eingerichtet!",
                 Toast.LENGTH_LONG
             ).show()
             return
         }
 
-//        if (!arduino.isReady) {
-//            Toast.makeText(
-//                this,
-//                "Arduino ist nicht verbunden!",
-//                Toast.LENGTH_LONG
-//            ).show()
-//            return
-//        }
+        showStartInstructions(recipe) {
+            lifecycleScope.launch {
+                startDispensing(recipe, preferencesManager, plan)
+            }
+        }
+    }
 
-        isDispensing = true
+    private suspend fun startDispensing(
+        recipe: Recipe,
+        preferencesManager: PreferencesManager,
+        pumpSteps: List<DispenseStep>
+    ) {
+
 
         val totalSeconds = pumpSteps.sumOf {
             it.seconds.toLong()
@@ -366,8 +392,13 @@ class MainActivity : BaseActivity() {
 
         val breakCount = (pumpSteps.size - 1).coerceAtLeast(0)
 
-        val loadingDuration =
-            (totalSeconds * 1000L) + (breakCount * 1000L)
+        var loadingDuration =
+            (5 * 1000L)
+        if (arduino.isReady){
+            loadingDuration =
+                (totalSeconds * 1000L) + (breakCount * 1000L)
+        }
+
 
         // Loading dialog
         if (preferencesManager.isZauberMode()) {
@@ -409,13 +440,33 @@ class MainActivity : BaseActivity() {
             Toast.LENGTH_SHORT
         ).show()
 
+        // Determine the mode once, before dispensing starts.
+        val simulationMode = !arduino.isReady
         var historyRecorded = false
 
+        suspend fun recordHistory() {
+            if (historyRecorded) return
+
+            try {
+                db.cocktailHistoryDao().insert(
+                    CocktailHistory(
+                        recipeId = recipe.id,
+                        recipeName = recipe.name
+                    )
+                )
+                historyRecorded = true
+            } catch (e: Exception) {
+                android.util.Log.e(
+                    "CocktailStatistics",
+                    "Could not save cocktail history",
+                    e
+                )
+            }
+        }
+
         try {
+            if (simulationMode) {
 
-            if (!arduino.isReady) {
-
-                // Simulation mode: no Arduino commands.
                 android.util.Log.d(
                     "CocktailDispensing",
                     "Simulation mode: ${recipe.name}"
@@ -423,16 +474,17 @@ class MainActivity : BaseActivity() {
 
                 delay(loadingDuration)
 
-            } else {
+                // Simulated cocktails count in history too.
+                recordHistory()
 
-                var historyRecorded = false
+            } else {
 
                 for ((index, step) in pumpSteps.withIndex()) {
 
                     if (!arduino.isReady) {
                         Toast.makeText(
                             this,
-                            "Arduino-Verbindung verloren! Simulation abgebrochen.",
+                            "Arduino-Verbindung verloren! Dispensing abgebrochen.",
                             Toast.LENGTH_LONG
                         ).show()
                         break
@@ -443,7 +495,6 @@ class MainActivity : BaseActivity() {
                     }
 
                     val command = "${step.pumpNumber},${step.seconds}"
-
                     val sent = arduino.sendCommand(command)
 
                     if (!sent) {
@@ -455,61 +506,143 @@ class MainActivity : BaseActivity() {
                         break
                     }
 
-                    if (!historyRecorded) {
-                        try {
-                            db.cocktailHistoryDao().insert(
-                                CocktailHistory(
-                                    recipeId = recipe.id,
-                                    recipeName = recipe.name
-                                )
-                            )
-                            historyRecorded = true
-                        } catch (e: Exception) {
-                            android.util.Log.e(
-                                "CocktailStatistics",
-                                "Could not save cocktail history",
-                                e
-                            )
-                        }
-                    }
+                    recordHistory()
 
                     delay(step.seconds * 1000L)
                 }
             }
 
-            // Record simulated cocktails too.
-            if (!arduino.isReady) {
-                try {
-                    db.cocktailHistoryDao().insert(
-                        CocktailHistory(
-                            recipeId = recipe.id,
-                            recipeName = recipe.name
-                        )
-                    )
-                } catch (e: Exception) {
-                    android.util.Log.e(
-                        "CocktailStatistics",
-                        "Could not save simulated cocktail history",
-                        e
-                    )
-                }
-            }
-
         } finally {
-
-            // Only send stop command when Arduino is connected.
             if (arduino.isReady) {
                 arduino.sendCommand("0")
             }
 
-            isDispensing = false
         }
+
+        showEndInstructions(recipe)
     }
 
     // ----------------------------------------------------
+    // ACTIVITY RESULT: SPIN WHEEL
+    // ----------------------------------------------------
+    private val spinWheelLauncher =
+        registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+
+            if (result.resultCode == RESULT_OK) {
+
+                val recipeId =
+                    result.data?.getIntExtra("recipe_id", -1) ?: -1
+
+                if (recipeId != -1) {
+
+                    lifecycleScope.launch {
+
+                        val recipe = db.recipeDao()
+                            .getRecipeById(recipeId)
+
+                        if (recipe != null && !isDispensing) {
+                            displayRecipe(recipe)
+                            dispenseRecipe(recipe, preferencesManager)
+                        }
+                    }
+
+                }
+            }
+        }
+
+    private fun showStartInstructions(
+        recipe: Recipe,
+        onContinue: () -> Unit
+    ) {
+        val instructions = recipe.instructionsStart
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
+        if (instructions == null) {
+            onContinue()
+            return
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Vorbereitung für Cocktail:")
+            .setMessage(instructions)
+            .setNeutralButton("ABBRECHEN", null)
+            .setPositiveButton("ERLEDIGT") { _, _ ->
+                onContinue()
+            }
+            .setCancelable(false)
+            .create()
+
+        dialog.show()
+
+
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply {
+            setTextColor(Color.BLACK)
+            setBackgroundColor(Color.parseColor("#2E9B50"))
+            textSize = 18f
+            isAllCaps = true
+        }
+
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).apply {
+            setTextColor(Color.GRAY)
+            textSize = 14f
+        }
+    }
+
+    private fun showEndInstructions(recipe: Recipe) {
+        val instructions = recipe.instructionsEnd
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
+        if (instructions == null) {
+            binding.recipeDisplayContainer.visibility = View.GONE
+            binding.ivPlaceholderContainer.visibility = View.VISIBLE
+            isDispensing = false
+            return
+        }
+        // Keep the cocktail visible.
+        binding.recipeDisplayContainer.visibility = View.VISIBLE
+
+        // Hide the normal placeholder while instructions are displayed.
+        binding.ivPlaceholderContainer.visibility = View.GONE
+
+        val message = "Fast fertig!\n\nVervollständige deinen Cocktail durch $instructions"
+
+        val spannable = SpannableString(message)
+
+        spannable.setSpan(
+            StyleSpan(Typeface.BOLD),
+            0,
+            "Fast fertig!".length,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+
+        spannable.setSpan(
+            RelativeSizeSpan(0.9f),
+            "Fast fertig!\n\n".length,
+            message.length,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+
+        binding.tvEndInstructions.text = spannable
+        // Show the instructions panel.
+        binding.endInstructionsPanel.visibility = View.VISIBLE
+
+        binding.btnEndInstructionsDone.setOnClickListener {
+            binding.endInstructionsPanel.visibility = View.GONE
+
+            binding.recipeDisplayContainer.visibility = View.GONE
+            binding.ivPlaceholderContainer.visibility = View.VISIBLE
+
+            // Only now allow other buttons again.
+            isDispensing = false
+        }
+    }
+    // ----------------------------------------------------
     // ARDUINO STATUS
     // ----------------------------------------------------
-
     private fun updateArduinoStatus(status: String) {
 
         binding.tvArduinoStatus.text = "Arduino: $status"
@@ -526,7 +659,6 @@ class MainActivity : BaseActivity() {
     // ----------------------------------------------------
     // RECIPE DISPLAY
     // ----------------------------------------------------
-
     private fun displayRecipe(recipe: Recipe) {
 
         binding.recipeDisplayContainer.visibility = View.VISIBLE
@@ -536,11 +668,8 @@ class MainActivity : BaseActivity() {
 
         val glassImageName = recipe.glassImage ?: "drink"
 
-        val glassInsideId =
-            getDrawableId("${glassImageName}_inside")
-
-        val glassOutlineId =
-            getDrawableId("${glassImageName}_outline")
+        val glassInsideId = getDrawableId("${glassImageName}_inside")
+        val glassOutlineId = getDrawableId("${glassImageName}_outline")
 
         val drawable = ResourcesCompat.getDrawable(
             resources,
@@ -569,6 +698,7 @@ class MainActivity : BaseActivity() {
             binding.ivGlassDisplay.setImageResource(glassInsideId)
         }
 
+
         val fruitImage = recipe.fruitImage ?: "mango"
         val fruitDrawableId = getDrawableId(fruitImage)
 
@@ -589,6 +719,17 @@ class MainActivity : BaseActivity() {
             params.gravity = Gravity.BOTTOM or Gravity.END
 
             binding.ivFruitDisplay.layoutParams = params
+        }
+
+        // Tapping the displayed recipe returns its ID.
+        binding.recipeDisplayContainer.setOnClickListener {
+
+            val resultIntent = Intent().apply {
+                putExtra("recipe_id", recipe.id)
+            }
+
+            setResult(RESULT_OK, resultIntent)
+            finish()
         }
     }
 
@@ -612,7 +753,6 @@ class MainActivity : BaseActivity() {
     // ----------------------------------------------------
     // TYPEWRITER ANIMATION
     // ----------------------------------------------------
-
     private fun typewriterAnimation(
         textView: TextView,
         text: String,
@@ -645,54 +785,14 @@ class MainActivity : BaseActivity() {
         appendNextCharacter(0)
     }
 
-    // ----------------------------------------------------
-    // ACTIVITY RESULT: SPIN WHEEL
-    // ----------------------------------------------------
-
-    private val spinWheelLauncher =
-        registerForActivityResult(
-            ActivityResultContracts.StartActivityForResult()
-        ) { result ->
-
-            if (result.resultCode == RESULT_OK) {
-
-                val recipeId =
-                    result.data?.getIntExtra("recipe_id", -1) ?: -1
-
-                if (recipeId != -1) {
-
-                    lifecycleScope.launch {
-
-                        val recipe = db.recipeDao()
-                            .getRecipeById(recipeId)
-
-                        if (recipe != null) {
-
-                            val plan = loadDispensePlan(recipe.id)
-
-                            if (plan == null) {
-                                Toast.makeText(
-                                    this@MainActivity,
-                                    "Dieser Cocktail ist nicht bereit!",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                                return@launch
-                            }
-
-                            displayRecipe(recipe)
-                            dispenseRecipe(recipe, preferencesManager)
-                        }
-                    }
-                }
-            }
-        }
 
     // ----------------------------------------------------
     // LIFECYCLE
     // ----------------------------------------------------
-
     override fun onResume() {
         super.onResume()
+        applyModeBackground(binding.root)
+
 
         val text = textView ?: return
 

@@ -50,4 +50,10 @@ class AdminActivity : BaseActivity() {
         }
 
     }
+
+    override fun onResume() {
+        super.onResume()
+
+        applyModeBackground(binding.root)
+    }
 }

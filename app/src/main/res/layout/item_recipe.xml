@@ -12,6 +12,8 @@
             <TextView android:textSize="16.0sp" android:textStyle="bold" android:textColor="#000" android:id="@id/tv_recipe_name" android:layout_width="0.0dp" android:layout_height="wrap_content" android:text="Recipe name" android:layout_weight="1.0" />
             <Button android:textSize="12.0sp" android:textColor="#000" android:id="@id/btn_delete_recipe" android:padding="6.0dp" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Delete" android:backgroundTint="#ff6b6b" />
         </LinearLayout>
+
+
 <!--        <GridLayout android:id="@id/grid_pumps" android:layout_width="match_parent" android:layout_height="wrap_content" android:rowOrderPreserved="false" android:columnCount="3" android:useDefaultMargins="true" android:alignmentMode="alignMargins">-->
 <!--            <LinearLayout android:gravity="start" android:orientation="horizontal" android:padding="2.0dp" android:layout_width="0.0dp" android:layout_height="wrap_content" android:layout_columnWeight="1.0">-->
 <!--                <TextView android:textSize="12.0sp" android:textStyle="bold" android:textColor="#666" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="P1" />-->
@@ -46,7 +48,75 @@
             android:rowOrderPreserved="false"
             android:useDefaultMargins="true"
             android:alignmentMode="alignMargins"
-            android:paddingTop="4dp" />
+            android:clipChildren="false"
+            android:rowCount="2"
+            android:orientation="horizontal"
+            android:clipToPadding="false" />
+
+        <LinearLayout
+            android:id="@+id/instructions_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingBottom="3dp"
+            >
+
+            <LinearLayout
+                android:id="@+id/instructions_start_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                >
+
+                <TextView
+                    android:layout_width="105dp"
+                    android:layout_height="wrap_content"
+                    android:text="VORBEREITUNG"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:textColor="#76543F" />
+
+                <TextView
+                    android:id="@+id/tv_instructions_start"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textSize="11sp"
+                    android:textColor="#444444"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
+
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/instructions_end_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:layout_width="105dp"
+                    android:layout_height="wrap_content"
+                    android:text="NACH DEM MIXEN"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:textColor="#76543F" />
+
+                <TextView
+                    android:id="@+id/tv_instructions_end"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textSize="11sp"
+                    android:textColor="#444444"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
+
+            </LinearLayout>
+
+        </LinearLayout>
 
 <!--            <TextView-->
 <!--                android:id="@+id/tv_ingredients_title"-->

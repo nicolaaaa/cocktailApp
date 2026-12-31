@@ -17,6 +17,7 @@ import com.example.myapplication.data.Recipe
 import com.example.myapplication.databinding.ItemRecipeBinding
 import kotlinx.coroutines.launch
 import java.util.Locale
+import android.view.View
 
 class RecipeAdapter(
     private val onDeleteSuccess: () -> Unit = {}
@@ -57,6 +58,31 @@ class RecipeAdapter(
         fun bind(recipe: Recipe) {
             binding.tvRecipeName.text = recipe.name
             binding.tvRecipeId.text = recipe.id.toString()
+
+            // Instructions
+            val startInstructions = recipe.instructionsStart
+                ?.trim()
+                .orEmpty()
+
+            val endInstructions = recipe.instructionsEnd
+                ?.trim()
+                .orEmpty()
+
+            binding.instructionsStartContainer.visibility =
+                if (startInstructions.isNotEmpty()) View.VISIBLE else View.GONE
+
+            binding.instructionsEndContainer.visibility =
+                if (endInstructions.isNotEmpty()) View.VISIBLE else View.GONE
+
+            binding.tvInstructionsStart.text = startInstructions
+            binding.tvInstructionsEnd.text = endInstructions
+
+            binding.instructionsContainer.visibility =
+                if (startInstructions.isNotEmpty() || endInstructions.isNotEmpty()) {
+                    View.VISIBLE
+                } else {
+                    View.GONE
+                }
 
             // Glass image
             val glassImageName = recipe.glassImage ?: "drink"
@@ -108,6 +134,7 @@ class RecipeAdapter(
                 deleteRecipe(recipe)
             }
         }
+
 
         private fun loadRecipeIngredients(recipe: Recipe) {
             val container = binding.recipeIngredientsContainer
@@ -161,11 +188,15 @@ class RecipeAdapter(
                             setTextColor(Color.parseColor("#222222"))
                             maxLines = 1
                             ellipsize = android.text.TextUtils.TruncateAt.END
-                            setPadding(dp(2), dp(3), dp(2), dp(3))
+                            setPadding(dp(4), dp(2), dp(4), dp(2))
+                            includeFontPadding = true
+                            gravity = android.view.Gravity.CENTER_VERTICAL
 
                             if (index < displayIngredients.size) {
                                 val (ingredient, seconds) = displayIngredients[index]
-                                text = "${ingredient.name} ${seconds} Sek."
+                                val shortName = ingredient.name.take(8)
+
+                                text = "$shortName ${seconds} Sek."
                             } else {
                                 // Empty cell to preserve the two-row layout.
                                 text = ""
@@ -173,18 +204,15 @@ class RecipeAdapter(
 
                             layoutParams = android.widget.GridLayout.LayoutParams().apply {
                                 width = 0
-                                height = dp(22)
+                                height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 
-                                columnSpec = android.widget.GridLayout.spec(
-                                    android.widget.GridLayout.UNDEFINED,
-                                    1f
-                                )
+                                val row = index / 3
+                                val column = index % 3
 
-                                rowSpec = android.widget.GridLayout.spec(
-                                    index / 3
-                                )
+                                rowSpec = android.widget.GridLayout.spec(row)
+                                columnSpec = android.widget.GridLayout.spec(column, 1f)
 
-                                setMargins(dp(2), dp(1), dp(2), dp(1))
+                                setMargins(dp(2), dp(2), dp(2), dp(2))
                             }
                         }
 

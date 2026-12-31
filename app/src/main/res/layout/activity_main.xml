@@ -13,12 +13,57 @@
                 <TextView android:textSize="15.0sp" android:id="@id/iv_placeholder_text" android:background="@drawable/number_picker_background" android:padding="15.0dp" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="100.0dp" />
             </LinearLayout>
             <LinearLayout android:layout_gravity="center" android:orientation="vertical" android:id="@id/recipe_display_container" android:visibility="gone" android:layout_width="match_parent" android:layout_height="match_parent">
-                <TextView android:textSize="16.0sp" android:textColor="#c1e3f2" android:gravity="center" android:layout_gravity="center_horizontal" android:id="@id/tv_recipe_display_name" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_margin="8.0dp" android:text="Select a Recipe" android:shadowColor="#000000" android:shadowDx="3.0" android:shadowDy="3.0" android:shadowRadius="5.0" />
+                <com.example.myapplication.OutlinedTextView
+                    android:id="@id/tv_recipe_display_name"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_margin="8dp"
+                    android:gravity="center"
+                    android:text="Select a Recipe"
+                    android:textSize="36sp"
+                    android:textStyle="bold"
+                    android:textColor="#C1E3F2" />
                 <FrameLayout android:layout_gravity="center" android:layout_width="match_parent" android:layout_height="match_parent">
                     <ImageView android:layout_gravity="center" android:id="@id/iv_glass_display" android:layout_width="wrap_content" android:layout_height="match_parent" android:scaleType="fitStart" android:adjustViewBounds="true" android:contentDescription="Glass type" />
                     <ImageView android:layout_gravity="center" android:id="@id/iv_glass_outline" android:layout_width="wrap_content" android:layout_height="match_parent" android:scaleType="fitStart" android:adjustViewBounds="true" android:contentDescription="Glass type" />
                     <ImageView android:layout_gravity="end|bottom" android:id="@id/iv_fruit_display" android:layout_width="40.0dp" android:layout_height="40.0dp" android:layout_marginBottom="5.0dp" android:scaleType="centerInside" android:adjustViewBounds="true" android:contentDescription="Fruit garnish" android:layout_marginEnd="5.0dp" />
                 </FrameLayout>
+            </LinearLayout>
+            <LinearLayout
+                android:id="@+id/end_instructions_panel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom"
+                android:orientation="vertical"
+                android:padding="10dp"
+                android:layout_margin="8dp"
+                android:background="@drawable/number_picker_background"
+                android:visibility="gone"
+                android:elevation="8dp">
+
+                <TextView
+                    android:id="@+id/tv_end_instructions"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:textColor="#222222"
+                    android:textSize="16sp"
+                    android:padding="10dp"
+                    android:maxLines="4"
+                    android:ellipsize="end" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_end_instructions_done"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="end"
+                    android:text="ERLEDIGT"
+                    android:textStyle="bold"
+                    android:textSize="16sp"
+                    android:textColor="#FFFFFF"
+                    android:backgroundTint="#2E9B50" />
+
             </LinearLayout>
         </FrameLayout>
         <LinearLayout android:orientation="vertical" android:id="@id/bottom_section" android:padding="8.0dp" android:layout_width="0.0dp" android:layout_height="match_parent" android:layout_weight="1.0">
@@ -55,8 +100,24 @@
                 </LinearLayout>
                 <LinearLayout android:gravity="center" android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="0.0dp" android:layout_weight="1.0">
                     <com.google.android.material.button.MaterialButton android:id="@id/btn_num_delete" app:iconTint="@android:color/black" android:layout_width="0.0dp" android:layout_height="match_parent" android:layout_margin="3.0dp" android:layout_weight="1.0" app:icon="@android:drawable/ic_input_delete" app:iconGravity="textStart" app:iconPadding="0.0dp" />
-                    <com.google.android.material.button.MaterialButton android:textSize="16.0sp" android:id="@id/btn_num_0" android:layout_width="0.0dp" android:layout_height="match_parent" android:layout_margin="3.0dp" android:text="0" android:layout_weight="1.0" />
-                    <com.google.android.material.button.MaterialButton android:id="@id/btn_send" app:iconTint="@android:color/black" android:layout_width="0.0dp" android:layout_height="match_parent" android:layout_margin="3.0dp" android:layout_weight="1.0" app:icon="@android:drawable/ic_menu_send" app:iconGravity="textStart" app:iconPadding="0.0dp" />
+                    <com.google.android.material.button.MaterialButton
+                        android:textSize="16.0sp" android:id="@id/btn_num_0"
+                        android:layout_width="0.0dp"
+                        android:layout_height="match_parent"
+                        android:layout_margin="3.0dp"
+                        android:text="0"
+                        android:layout_weight="1.0"
+                        />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_send"
+                        android:layout_width="0.0dp"
+                        android:layout_height="match_parent"
+                        android:text="MIX!"
+                        android:textSize="17sp"
+                        android:textStyle="bold"
+                        android:textColor="#101010"
+                        android:layout_weight="1.0"
+                        app:backgroundTint="#7AB1C9"/>
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>

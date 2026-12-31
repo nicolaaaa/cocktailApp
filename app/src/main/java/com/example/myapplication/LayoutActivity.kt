@@ -30,14 +30,14 @@ class LayoutActivity : BaseActivity() {
             R.id.btn_hula
         ).setOnClickListener {
             preferencesManager.setSelectedMode(PreferencesManager.MODE_HULA)
-            startActivity(Intent(this, AdminActivity::class.java))
+            finish()
         }
 
         findViewById<com.google.android.material.button.MaterialButton>(
             R.id.btn_zauber
         ).setOnClickListener {
             preferencesManager.setSelectedMode(PreferencesManager.MODE_ZAUBER)
-            startActivity(Intent(this, AdminActivity::class.java))
+            finish()
         }
     }
 }

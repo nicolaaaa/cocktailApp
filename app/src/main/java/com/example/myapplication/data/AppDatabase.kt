@@ -18,7 +18,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         Ingredient::class,
         RecipeIngredient::class
     ],
-    version = 9,
+    version = 12,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -29,10 +29,21 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun cocktailHistoryDao(): CocktailHistoryDao
     abstract fun recipeIngredientDao(): RecipeIngredientDao
 
+
     companion object {
 
         @Volatile
         private var INSTANCE: AppDatabase? = null
+
+        private data class DefaultCocktail(
+            val name: String,
+            val glass: String,
+            val color: String,
+            val fruit: String,
+            val ingredients: Map<String, Int>,
+            val instructionsStart: String? = null,
+            val instructionsEnd: String? = null
+        )
 
         private val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -183,6 +194,24 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                resetAndSeedDefaults(db)
+            }
+        }
+
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                resetAndSeedDefaults(db)
+            }
+        }
+
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                resetAndSeedDefaults(db)
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
 
@@ -195,7 +224,10 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_5_6,
                         MIGRATION_6_7,
                         MIGRATION_7_8,
-                        MIGRATION_8_9
+                        MIGRATION_8_9,
+                        MIGRATION_9_10,
+                        MIGRATION_10_11,
+                        MIGRATION_11_12
                     )
                     .addCallback(DatabaseCallback())
                     .build()
@@ -250,123 +282,379 @@ abstract class AppDatabase : RoomDatabase() {
             return ingredientIds
         }
 
-        private fun insertDefaultRecipe(
-            db: SupportSQLiteDatabase,
-            name: String,
-            glass: String,
-            color: String,
-            fruit: String,
-            tags: String,
-            instructionsStart: String,
-            instructionsEnd: String,
-            ingredients: Map<String, Int>,
-            ingredientIds: Map<String, Int>
-        ) {
+        private fun resetAndSeedDefaults(db: SupportSQLiteDatabase) {
 
-            val values = ContentValues().apply {
-                put("name", name)
-                put("glassImage", glass)
-                put("color", color)
-                put("fruitImage", fruit)
-                put("tags", tags)
-                put("instructionsStart", instructionsStart)
-                put("instructionsEnd", instructionsEnd)
-            }
+            // Remove all previous cocktails, ingredients and history.
+            db.delete("recipe_ingredients", null, null)
+            db.delete("cocktail_history", null, null)
+            db.delete("recipes", null, null)
+            db.delete("ingredients", null, null)
 
-            val recipeId = db.insert(
-                "recipes",
-                SQLiteDatabase.CONFLICT_ABORT,
-                values
-            ).toInt()
+            db.execSQL("DELETE FROM recipe_ingredients")
+            db.execSQL("DELETE FROM cocktail_history")
+            db.execSQL("DELETE FROM recipes")
+            db.execSQL("DELETE FROM ingredients")
 
-            ingredients.forEach { (ingredientName, seconds) ->
+// Reset auto-increment IDs
+            db.execSQL("DELETE FROM sqlite_sequence WHERE name IN ('recipes', 'ingredients')")
 
-                val ingredientId = ingredientIds[ingredientName]
-                    ?: return@forEach
+            // New fixed ingredient-to-pump configuration.
+            val ingredientNames = listOf(
+                "Bacardi (weißer Rum)",
+                "Wodka",
+                "Ananassaft",
+                "Orangensaft",
+                "Maracujasaft",
+                "Zitronenmischung",
+                "Kokossirup",
+                "Peach Tree"
+            )
 
-                val ingredientValues = ContentValues().apply {
-                    put("recipeId", recipeId)
-                    put("ingredientId", ingredientId)
-                    put("seconds", seconds)
+            val ingredientIds = mutableListOf<Int>()
+
+            ingredientNames.forEachIndexed { index, name ->
+                val values = ContentValues().apply {
+                    put("name", name)
+                    put("pumpNumber", index + 1)
                 }
 
-                db.insert(
-                    "recipe_ingredients",
+                val id = db.insert(
+                    "ingredients",
                     SQLiteDatabase.CONFLICT_ABORT,
-                    ingredientValues
+                    values
+                ).toInt()
+
+                ingredientIds.add(id)
+            }
+
+            // All 20 new default cocktails.
+            val cocktails = listOf(
+
+                DefaultCocktail(
+                    "Chi Chi", "cocktail", "#FFF3C4", "mango",
+                    mapOf(
+                        "Wodka" to 6,
+                        "Ananassaft" to 15,
+                        "Zitronenmischung" to 3,
+                        "Kokossirup" to 3,
+                        "Peach Tree" to 3
+                    ),
+                    instructionsStart = "Fülle Glas zur Hälfte mit Crushed Eis",
+                    instructionsEnd = "Füge 2 Spritzer Grenadine hinzu"
+                ),
+
+                DefaultCocktail(
+                    "Fruit Punch", "drink", "#FFB347", "orange",
+                    mapOf(
+                        "Ananassaft" to 9,
+                        "Orangensaft" to 9,
+                        "Maracujasaft" to 9,
+                        "Zitronenmischung" to 3
+                    ),
+                    instructionsStart = "Fülle Glas zur Hälfte mit Crushed Eis",
+                    instructionsEnd = "Fülle Glas mit Tonic Water auf"
+                ),
+
+                DefaultCocktail(
+                    "Wake Up", "drink", "#FFA500", "marakuja",
+                    mapOf(
+                        "Orangensaft" to 12,
+                        "Maracujasaft" to 12,
+                        "Zitronenmischung" to 6
+                    ),
+                    instructionsEnd = "Füge 2 Spritzer Grenadine hinzu"
+                ),
+
+                DefaultCocktail(
+                    "Peach Screwdriver", "cocktail", "#fa7d65", "mango",
+                    mapOf(
+                        "Wodka" to 6,
+                        "Orangensaft" to 18,
+                        "Zitronenmischung" to 2,
+                        "Peach Tree" to 3
+                    ),
+                    instructionsStart = "Fülle Glas zur Hälfte mit Crushed Eis",
+                    instructionsEnd = "Füge 2 Spritzer Grenadine hinzu\nFülle Glas mit Tonic Water auf"
+                ),
+
+                DefaultCocktail(
+                    "Passion Peach", "spark", "#6a7ff0", "marakuja",
+                    mapOf(
+                        "Wodka" to 6,
+                        "Orangensaft" to 9,
+                        "Maracujasaft" to 12,
+                        "Zitronenmischung" to 2,
+                        "Peach Tree" to 3
+                    ),
+                    instructionsEnd = "Füge 2 Spritzer Grenadine hinzu"
+                ),
+
+                DefaultCocktail(
+                    "Tropical Vodka", "cocktail", "#a9392f", "pineapple",
+                    mapOf(
+                        "Wodka" to 6,
+                        "Ananassaft" to 9,
+                        "Orangensaft" to 9,
+                        "Maracujasaft" to 9,
+                        "Zitronenmischung" to 2
+                    ),
+                    instructionsStart = "Fülle Glas zur Hälfte mit Crushed Eis",
+                    instructionsEnd = "Fülle Glas mit Tonic Water auf"
+                ),
+
+                DefaultCocktail(
+                    "Vodka Colada", "spark", "#bce28f", "mint",
+                    mapOf(
+                        "Wodka" to 6,
+                        "Ananassaft" to 18,
+                        "Zitronenmischung" to 2,
+                        "Kokossirup" to 3
+                    ),
+                    instructionsStart = "Fülle Glas zur Hälfte mit Crushed Eis",
+                    instructionsEnd = "Füge 2 Spritzer Grenadine hinzu\nFülle Glas mit Tonic Water auf"
+                ),
+
+                DefaultCocktail(
+                    "Hawaiian Vodka", "cocktail", "#6a7ff0", "orange",
+                    mapOf(
+                        "Wodka" to 6,
+                        "Ananassaft" to 12,
+                        "Orangensaft" to 9,
+                        "Zitronenmischung" to 2,
+                        "Kokossirup" to 3
+                    ),
+                    instructionsEnd = "Füge 2 Spritzer Grenadine hinzu"
+                ),
+
+                DefaultCocktail(
+                    "Passionfruit Martini", "spark", "#fa7d65", "marakuja",
+                    mapOf(
+                        "Wodka" to 6,
+                        "Maracujasaft" to 12,
+                        "Zitronenmischung" to 3,
+                        "Peach Tree" to 3
+                    ),
+                    instructionsStart = "Fülle Glas zur Hälfte mit Crushed Eis",
+                    instructionsEnd = "Füge 2 Spritzer Grenadine hinzu"
+                ),
+
+                DefaultCocktail(
+                    "Rum Punch", "cocktail", "#ff69b4", "lemon",
+                    mapOf(
+                        "Bacardi (weißer Rum)" to 8,
+                        "Ananassaft" to 9,
+                        "Orangensaft" to 9,
+                        "Maracujasaft" to 6,
+                        "Zitronenmischung" to 3
+                    ),
+                    instructionsStart = "Fülle Glas zur Hälfte mit Crushed Eis",
+                    instructionsEnd = "Fülle Glas mit Tonic Water auf"
+                ),
+
+                DefaultCocktail(
+                    "Leichte Pina Colada", "spark", "#FFF6D8", "pineapple",
+                    mapOf(
+                        "Bacardi (weißer Rum)" to 8,
+                        "Ananassaft" to 18,
+                        "Zitronenmischung" to 2,
+                        "Kokossirup" to 3
+                    ),
+                    instructionsEnd = "Füge 2 Spritzer Grenadine hinzu\nFülle Glas mit Tonic Water auf"
+                ),
+
+                DefaultCocktail(
+                    "Peach Colada", "cocktail", "#fa7d65", "mango",
+                    mapOf(
+                        "Bacardi (weißer Rum)" to 6,
+                        "Ananassaft" to 15,
+                        "Kokossirup" to 3,
+                        "Peach Tree" to 3
+                    ),
+                    instructionsStart = "Fülle Glas zur Hälfte mit Crushed Eis"
+                ),
+
+                DefaultCocktail(
+                    "Passion Colada", "drink", "#ffb6d9", "marakuja",
+                    mapOf(
+                        "Bacardi (weißer Rum)" to 6,
+                        "Ananassaft" to 12,
+                        "Maracujasaft" to 9,
+                        "Zitronenmischung" to 2,
+                        "Kokossirup" to 3
+                    ),
+                    instructionsEnd = "Füge 2 Spritzer Grenadine hinzu"
+                ),
+
+                DefaultCocktail(
+                    "Hurricane hell", "cocktail", "#10b9ed", "mint",
+                    mapOf(
+                        "Bacardi (weißer Rum)" to 9,
+                        "Ananassaft" to 6,
+                        "Orangensaft" to 9,
+                        "Maracujasaft" to 9,
+                        "Zitronenmischung" to 3
+                    ),
+                    instructionsStart = "Fülle Glas zur Hälfte mit Crushed Eis",
+                    instructionsEnd = "Füge 2 Spritzer Grenadine hinzu\nFülle Glas mit Tonic Water auf"
+                ),
+
+                DefaultCocktail(
+                    "Painkiller", "drink", "#a9392f", "lemon",
+                    mapOf(
+                        "Bacardi (weißer Rum)" to 8,
+                        "Ananassaft" to 12,
+                        "Orangensaft" to 6,
+                        "Zitronenmischung" to 2,
+                        "Kokossirup" to 3
+                    ),
+                    instructionsStart = "Fülle Glas zur Hälfte mit Crushed Eis"
+                ),
+
+                DefaultCocktail(
+                    "Swimming Pool hell", "cocktail", "#10b9ed", "pineapple",
+                    mapOf(
+                        "Bacardi (weißer Rum)" to 5,
+                        "Wodka" to 5,
+                        "Ananassaft" to 12,
+                        "Orangensaft" to 6,
+                        "Kokossirup" to 3
+                    ),
+                    instructionsEnd = "Füge 2 Spritzer Grenadine hinzu"
+                ),
+
+                DefaultCocktail(
+                    "Tropical Mix", "spark", "#ff69b4", "orange",
+                    mapOf(
+                        "Bacardi (weißer Rum)" to 5,
+                        "Wodka" to 5,
+                        "Ananassaft" to 9,
+                        "Orangensaft" to 6,
+                        "Maracujasaft" to 9,
+                        "Zitronenmischung" to 2
+                    ),
+                    instructionsStart = "Fülle Glas zur Hälfte mit Crushed Eis",
+                    instructionsEnd = "Fülle Glas mit Tonic Water auf"
+                ),
+
+                DefaultCocktail(
+                    "Latin Lover einfach", "cocktail", "#a9392f", "pineapple",
+                    mapOf(
+                        "Bacardi (weißer Rum)" to 5,
+                        "Wodka" to 5,
+                        "Ananassaft" to 9,
+                        "Maracujasaft" to 9,
+                        "Zitronenmischung" to 3
+                    ),
+                    instructionsEnd = "Füge 2 Spritzer Grenadine hinzu\nFülle Glas mit Tonic Water auf"
+                ),
+
+                DefaultCocktail(
+                    "Tropical Punch", "spark", "#73ab30", "marakuja",
+                    mapOf(
+                        "Ananassaft" to 9,
+                        "Orangensaft" to 9,
+                        "Maracujasaft" to 9,
+                        "Zitronenmischung" to 3
+                    ),
+                    instructionsStart = "Fülle Glas zur Hälfte mit Crushed Eis",
+                    instructionsEnd = "Füge 2 Spritzer Grenadine hinzu"
+                ),
+
+                DefaultCocktail(
+                    "Coconut Cooler", "spark", "#FFE8B8", "pineapple",
+                    mapOf(
+                        "Ananassaft" to 15,
+                        "Orangensaft" to 9,
+                        "Zitronenmischung" to 3,
+                        "Kokossirup" to 3
+                    ),
+                    instructionsEnd = "Fülle Glas mit Tonic Water auf"
+                ),
+
+                DefaultCocktail(
+                    "Passion Cooler", "spark", "#c0c8ff", "marakuja",
+                    mapOf(
+                        "Ananassaft" to 6,
+                        "Orangensaft" to 9,
+                        "Maracujasaft" to 12,
+                        "Zitronenmischung" to 3
+                    ),
+                    instructionsStart = "Fülle Glas zur Hälfte mit Crushed Eis",
+                    instructionsEnd = "Füge 2 Spritzer Grenadine hinzu\nFülle Glas mit Tonic Water auf"
+                )
+            )
+            // Insert cocktails and their ingredient associations.
+            cocktails.forEach { cocktail ->
+
+                val recipeValues = ContentValues().apply {
+                    put("name", cocktail.name)
+                    put("glassImage", cocktail.glass)
+                    put("color", cocktail.color)
+                    put("fruitImage", cocktail.fruit)
+                    put("tags", "[]")
+                    put("instructionsStart", cocktail.instructionsStart)
+                    put("instructionsEnd", cocktail.instructionsEnd)
+                }
+
+                val recipeId = db.insert(
+                    "recipes",
+                    SQLiteDatabase.CONFLICT_ABORT,
+                    recipeValues
+                ).toInt()
+
+                cocktail.ingredients.forEach { (ingredientName, seconds) ->
+
+                    val ingredientIndex = ingredientNames.indexOf(ingredientName)
+
+                    require(ingredientIndex >= 0) {
+                        "Unknown ingredient: $ingredientName in ${cocktail.name}"
+                    }
+
+                    val ingredientId = ingredientIds[ingredientIndex]
+
+                    val ingredientValues = ContentValues().apply {
+                        put("recipeId", recipeId)
+                        put("ingredientId", ingredientId)
+                        put("seconds", seconds)
+                    }
+
+                    db.insert(
+                        "recipe_ingredients",
+                        SQLiteDatabase.CONFLICT_ABORT,
+                        ingredientValues
+                    )
+                }
+
+                android.util.Log.d(
+                    "RecipeDebug",
+                    "Inserted default cocktail: ${cocktail.name}"
                 )
             }
 
             android.util.Log.d(
                 "RecipeDebug",
-                "Saved default recipe: $name"
+                "Database reset complete: ${cocktails.size} cocktails, ${ingredientNames.size} ingredients"
             )
         }
+
     }
+
+
 
     private class DatabaseCallback : RoomDatabase.Callback() {
 
         override fun onCreate(db: SupportSQLiteDatabase) {
             super.onCreate(db)
 
-            android.util.Log.d("RecipeDebug", "Database created")
-
-            val ingredientIds =
-                AppDatabase.insertDefaultIngredients(db)
-
-            // Hawaii
-            AppDatabase.insertDefaultRecipe(
-                db = db,
-                name = "Hawaii",
-                glass = "drink",
-                color = "#FFD700",
-                fruit = "mango",
-                tags = """["fruchtig","süß","tropisch"]""",
-                instructionsStart = "Glas bereitstellen und Eis hinzufügen.",
-                instructionsEnd = "Mit einer Mangoscheibe garnieren.",
-                ingredients = mapOf(
-                    "Wodka" to 2,
-                    "Ananassaft" to 1,
-                    "Orangensaft" to 2
-                ),
-                ingredientIds = ingredientIds
+            android.util.Log.d(
+                "RecipeDebug",
+                "Creating fresh cocktail database"
             )
 
-            // Blue Lagoon
-            AppDatabase.insertDefaultRecipe(
-                db = db,
-                name = "Blue Lagoon",
-                glass = "cocktail",
-                color = "#0000FF",
-                fruit = "lemon",
-                tags = """["fruchtig","erfrischend","süß"]""",
-                instructionsStart = "Cocktailglas mit Eis vorbereiten.",
-                instructionsEnd = "Mit einer Zitronenscheibe garnieren.",
-                ingredients = mapOf(
-                    "Wodka" to 2,
-                    "Rum" to 1,
-                    "Orangensaft" to 2
-                ),
-                ingredientIds = ingredientIds
-            )
-
-            // Tropical Dream
-            AppDatabase.insertDefaultRecipe(
-                db = db,
-                name = "Tropical Dream",
-                glass = "spark",
-                color = "#FF69B4",
-                fruit = "pineapple",
-                tags = """["fruchtig","süß","tropisch"]""",
-                instructionsStart = "Glas bereitstellen und Eis hinzufügen.",
-                instructionsEnd = "Mit einer Ananasscheibe dekorieren.",
-                ingredients = mapOf(
-                    "Wodka" to 2,
-                    "Ananassaft" to 2,
-                    "Rum" to 1
-                ),
-                ingredientIds = ingredientIds
-            )
+            AppDatabase.resetAndSeedDefaults(db)
         }
     }
+
+
+
 }
