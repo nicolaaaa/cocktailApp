@@ -6,13 +6,9 @@ Android application for controlling an automated cocktail dispenser using an Ard
 
 ## 📱 App Screenshots
 
-<p align="center">
-  <img src="./screenshots/screenshot1.png" alt="Cocktail Selection" width="23%">
-  <img src="screenshots/screen_new (6).png" alt="Recipe Display" width="23%">
-  <img src="screenshots/screen_new (3).png" alt="Spin the Wheel" width="23%">
-  <img src="screenshots/screenshot4.png" alt="Dispensing" width="23%">
-</p>
-
+| Main screen | Cocktail menu | New Recipies | Cocktail |
+|---|---|---|---|
+| ![Main screen](./screenshots/screenshot1.png) | ![Cocktail menu](screenshots/screen_new_3.jpeg) | ![New Recipies](screenshots/screen_new_6.jpeg) | ![Animation](screenshots/screenshot4.png) |
 ---
 
 ## 🆕 Latest Updates
@@ -22,23 +18,23 @@ Android application for controlling an automated cocktail dispenser using an Ard
 - Added ingredient and dispensing-time information to the recipe menu.
 - Sorted recipes by ID.
 
-![Latest cocktail menu](screenshots/screen_new (2).png)
-![Latest cocktail menu](screenshots/screen_new (5).png)
+![Latest cocktail menu](screenshots/screen_new_2.jpeg)
+![Latest cocktail menu](screenshots/screen_new_5.jpeg)
 
 **Recipe preparation flow**
 - Added individual preparation instructions before dispensing.
 - Added finishing instructions after dispensing.
 - Prevented other app actions while a cocktail is being prepared.
 
-![Latest preparation screen](screenshots/screen_new (7).png)
-![Latest preparation screen](screenshots/screen_new (1).png)
+![Latest preparation screen](screenshots/screen_new_7.jpeg)
+![Latest preparation screen](screenshots/screen_new_1.jpeg)
 
 **New slot machine**
 - Replaced the previous spinning wheel with a slot machine.
 - Added a lever animation and spinning reels.
 - Added result buttons for mixing or trying again.
 
-![Latest slot machine](screenshots/screen_new (4).png)
+![Latest slot machine](screenshots/screen_new_4.jpeg)
 
 ---
 
